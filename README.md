@@ -8,5 +8,5 @@ A community app store for **umbrelOS** featuring games (`games` category), start
 1. Open the **App Store** on your umbrelOS dashboard.
 2. Click the **three dots (`...`)** in the top-right corner and select **Community App Stores**.
 3. Paste your GitHub repository URL:
-   `https://github.com/YOUR_GITHUB_USERNAME/sedhai-umbrel-community-store`
+   `https://github.com/sedhai/sedhai-umbrel-community-store`
 4. Click **Add**, open **Sedhai Umbrel Community Store**, and install **UNO Multiplayer Suite**.
