@@ -10,11 +10,11 @@ description: >-
   Teams (2v2), Speed/Blitz, Jump-In, 7-0 Swap & Rotate, and Custom House Rules.
   Players join over Wi-Fi or Tailscale using a room code, QR code, or invite link.
 developer: Sedhai
-website: https://github.com/YOUR_GITHUB_USERNAME/sedhai-umbrel-community-store
+website: https://github.com/sedhai/sedhai-umbrel-community-store
 submitter: Sedhai
-submission: https://github.com/YOUR_GITHUB_USERNAME/sedhai-umbrel-community-store
-repo: https://github.com/YOUR_GITHUB_USERNAME/sedhai-umbrel-community-store
-support: https://github.com/YOUR_GITHUB_USERNAME/sedhai-umbrel-community-store/issues
+submission: https://github.com/sedhai/sedhai-umbrel-community-store
+repo: https://github.com/sedhai/sedhai-umbrel-community-store
+support: https://github.com/sedhai/sedhai-umbrel-community-store/issues
 license: MIT
 releaseNotes: >-
   Initial release of UNO Multiplayer Suite in the Sedhai Umbrel Community Store
