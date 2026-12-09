@@ -22,3 +22,12 @@ const MODES = [
 http.createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   res.end(`<!doctype html>
+  <html>
+<head><meta name="viewport" content="width=device-width,initial-scale=1"><title>UNO Multiplayer Suite</title></head>
+<body style="font-family:system-ui;max-width:720px;margin:2rem auto;padding:0 1rem">
+<h1>UNO Multiplayer Suite</h1>
+<p>Running on umbrelOS ({MODES.length} modes configured):</p>
+<ul>{MODES.map((m) => <li>${m}</li>).join("")}</ul>
+</body>
+</html>); }).listen(PORT, "0.0.0.0", () => { console.log(UNO Suite listening on ${PORT}`);
+});
