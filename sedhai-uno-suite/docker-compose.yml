@@ -7,7 +7,7 @@ services:
       APP_PORT: 3840
 
   web:
-    image: ghcr.io/YOUR_GITHUB_USERNAME/uno-suite:latest
+    image: ghcr.io/sedhai/uno-suite:latest
     container_name: sedhai-uno-suite-web
     environment:
       - PORT=3840
