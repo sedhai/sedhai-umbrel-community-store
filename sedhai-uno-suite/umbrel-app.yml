@@ -1,8 +1,8 @@
-manifestVersion: 2.0
+manifestVersion: 2.1
 id: sedhai-uno-suite
 category: games
 name: UNO Multiplayer Suite
-version: "1.0.0"
+version: "1.0.4"
 tagline: Self-hosted multiplayer UNO with 20+ modes, QR/room codes, and house rules
 description: >-
   Host real-time multiplayer UNO game nights on your umbrelOS server. Includes 20+
