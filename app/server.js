@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v2.3.0";
+const APP_VERSION = "v2.4.0";
 const PORT = Number(process.env.PORT || 3840);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = path.join(__dirname, "assets");
@@ -106,26 +106,24 @@ const MODES = [
     tag: "Magic Twists",
     image: "/assets/logo.png",
     fact: "Wonder cards bring surprise draws and hand swaps every round.",
-    desc: "Wonder Surge draws, Miracle Swaps, and dual-sided 3D flip cards.",
+    desc: "Wonder Surge draws, Miracle Swaps, and 3D flip cards.",
     rules: [
       "Wonder Surge sends +2 cards to the next player; Miracle Swap trades hands.",
-      "Click ↻ on any card in your hand to flip it in 3D.",
+      "Tap ↻ on any card in your hand to flip it in 3D.",
       "Match color, value, or play a Wild card."
-    ],
-    hint: "Use Miracle Swap when your hand is big and a rival has fewer cards."
+    ]
   },
   {
     id: "liars",
     name: "UNO Liars",
     tag: "Bluff & Catch",
     image: "/assets/icon.png",
-    fact: "Challenge with LIAR! whenever a player rushes a move or looks like they bluffed.",
-    desc: "Play bold moves and click LIAR! to challenge opponents.",
+    fact: "Hit LIAR! whenever an opponent rushes a play or looks like they bluffed.",
+    desc: "Play bold moves and call LIAR! to catch opponents.",
     rules: [
-      "Click LIAR! after an opponent plays to challenge their move.",
+      "Tap LIAR! after an opponent plays to challenge their move.",
       "Caught bluffers draw +3 cards; false LIAR! calls cost the accuser +3 cards."
-    ],
-    hint: "Watch opponents right after they draw cards."
+    ]
   },
   {
     id: "flip",
@@ -137,8 +135,7 @@ const MODES = [
     rules: [
       "Flip cards switch between Light Side and Dark Side.",
       "Dark Side adds Pink, Teal, Orange, and Purple faces."
-    ],
-    hint: "Check the active side badge before playing."
+    ]
   },
   {
     id: "original",
@@ -149,9 +146,8 @@ const MODES = [
     desc: "Classic UNO with Skip, Reverse, +2, Wild, and Wild +4.",
     rules: [
       "Match color, value, or play a Wild card.",
-      "Click UNO! when down to 1 card to avoid a +2 penalty."
-    ],
-    hint: "Match the active color first and keep Wild +4 cards in reserve."
+      "Tap UNO! when down to 1 card to avoid a +2 penalty."
+    ]
   }
 ];
 
@@ -299,7 +295,7 @@ function startGame(room) {
   room.lastPlay = null;
   room.turn = 0;
   room.dir = 1;
-  pushEvent(room, "Match started — play a matching card!", "glow", "fanfare", "Match Rule: Match color, value, or play a Wild.");
+  pushEvent(room, "Match started — tap a matching card to play!", "glow", "fanfare", "Match color, value, or play a Wild.");
   runBotTurns(room);
 }
 
@@ -308,11 +304,6 @@ function canPlay(room, card, claimedColor, claimedValue) {
   const top = face(room.discard[room.discard.length - 1], room.isDark);
   const cColor = claimedColor || face(card, room.isDark).color;
   const cVal = claimedValue || face(card, room.isDark).value;
-  if (room.pendingDraw > 0) {
-    const canStack = ["wonder"].includes(room.modeId);
-    if (!canStack) return false;
-    return cVal.includes("draw") || cVal.includes("wild") || cVal.includes("wonder");
-  }
   if (cColor === "wild") return true;
   if (cColor === room.activeColor || cColor === top.color) return true;
   if (cVal === top.value) return true;
@@ -320,8 +311,8 @@ function canPlay(room, card, claimedColor, claimedValue) {
 }
 
 function playCard(room, playerIdx, cardId, chosenColor = null) {
-  if (!room.started || room.winner) return { ok: false, error: "Click Play / Deal to start!" };
-  if (playerIdx !== room.turn) return { ok: false, error: "Not your turn yet!" };
+  if (!room.started || room.winner) return { ok: false, error: "Tap Deal to start!" };
+  if (playerIdx !== room.turn) return { ok: false, error: "Wait for your turn!" };
   const player = room.players[playerIdx];
   if (!player) return { ok: false, error: "Player not found." };
   const cardIdx = player.hand.findIndex((c) => c.id === cardId);
@@ -418,7 +409,7 @@ function playCard(room, playerIdx, cardId, chosenColor = null) {
   if (player.hand.length === 0) {
     room.winner = player.name;
     recordMatchResult(room, player.name);
-    pushEvent(room, `${player.name} wins the match!`, "glow", "fanfare", "Victory: First to 0 cards wins.");
+    pushEvent(room, `${player.name} wins the match!`, "glow", "fanfare", "First to 0 cards wins.");
     return { ok: true, room };
   }
 
@@ -428,10 +419,10 @@ function playCard(room, playerIdx, cardId, chosenColor = null) {
 }
 
 function drawAction(room, playerIdx) {
-  if (!room.started || room.winner) return { ok: false, error: "Click Play / Deal to start!" };
-  if (playerIdx !== room.turn) return { ok: false, error: "Not your turn yet!" };
+  if (!room.started || room.winner) return { ok: false, error: "Tap Deal to start!" };
+  if (playerIdx !== room.turn) return { ok: false, error: "Wait for your turn!" };
   drawCards(room, playerIdx, 1);
-  pushEvent(room, `${room.players[playerIdx].name} drew a card`, "info", "draw", "Draw Rule: Drew 1 card from deck.");
+  pushEvent(room, `${room.players[playerIdx].name} drew a card`, "info", "draw", "Drew 1 card from deck.");
   room.turn = nextIndex(room, 1);
   runBotTurns(room);
   return { ok: true, room };
@@ -446,10 +437,10 @@ function callLiar(room, challengerIdx) {
   const target = room.players[targetIdx];
   if (room.lastPlay.isBluff) {
     drawCards(room, targetIdx, 3);
-    pushEvent(room, `LIAR! ${target.name} drew +3 cards!`, "danger", "liar", "UNO Liars: Caught bluff draws +3 cards.");
+    pushEvent(room, `LIAR! ${target.name} drew +3 cards!`, "danger", "liar", "Caught bluff draws +3 cards.");
   } else {
     drawCards(room, challengerIdx, 3);
-    pushEvent(room, `False LIAR call — ${accuser.name} drew +3 cards!`, "danger", "liar", "UNO Liars: False call draws +3 cards.");
+    pushEvent(room, `False LIAR call — ${accuser.name} drew +3 cards!`, "danger", "liar", "False LIAR call draws +3 cards.");
   }
   room.lastPlay.isBluff = false;
   runBotTurns(room);
@@ -479,7 +470,9 @@ function runBotTurns(room) {
 function sanitizeRoomForPlayer(room, playerId) {
   const me = room.players.find((p) => p.id === playerId);
   const myTurn = Boolean(room.started && !room.winner && me && room.players[room.turn]?.id === playerId);
-  const hintCard = myTurn && me.hand ? me.hand.find((c) => canPlay(room, c, null, null)) : null;
+  const playableIds = myTurn && me.hand
+    ? me.hand.filter((c) => canPlay(room, c, null, null)).map((c) => c.id)
+    : [];
 
   return {
     code: room.code,
@@ -493,12 +486,11 @@ function sanitizeRoomForPlayer(room, playerId) {
     turn: room.turn,
     isDark: room.isDark,
     activeColor: room.activeColor,
-    pendingDraw: room.pendingDraw,
     topCard: face(room.discard[room.discard.length - 1], room.isDark),
     canChallengeLiar: Boolean(room.lastPlay && room.lastPlay.playerIndex !== room.players.findIndex((p) => p.id === playerId)),
-    hintCardId: hintCard ? hintCard.id : null,
+    playableIds,
     lastEvent: room.lastEvent,
-    log: room.log.slice(0, 15),
+    log: room.log.slice(0, 10),
     players: room.players.map((p, idx) => ({
       id: p.id,
       name: p.name,
@@ -519,22 +511,10 @@ function getLeaderboard() {
       username: a.username,
       wins: Number(a.wins || 0),
       gamesPlayed: Number(a.gamesPlayed || 0),
-      history: (a.history || []).slice(0, 10)
+      history: (a.history || []).slice(0, 8)
     }))
     .sort((a, b) => b.wins - a.wins || b.gamesPlayed - a.gamesPlayed)
-    .slice(0, 20);
-}
-
-function getOpenRooms() {
-  const list = [];
-  for (const r of rooms.values()) {
-    list.push({
-      code: r.code,
-      modeName: r.modeName,
-      playerCount: r.players.length
-    });
-  }
-  return list.slice(0, 20);
+    .slice(0, 15);
 }
 
 function parseBody(req) {
@@ -568,12 +548,12 @@ const HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Sedhai Games — UNO (${APP_VERSION})</title>
-  <link rel="icon" type="image/png" href="/assets/icon.png" />
+  <title>Sedhai Games (${APP_VERSION})</title>
+  <link rel="icon" type="image/png" href="/assets/logo.png" />
   <style>
     :root {
       --bg: #0b1120;
-      --surface: rgba(20, 29, 48, 0.9);
+      --surface: #131c2e;
       --border: rgba(255, 255, 255, 0.14);
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -586,13 +566,13 @@ const HTML = `<!doctype html>
       margin: 0; min-height: 100vh;
       font-family: ui-rounded, system-ui, -apple-system, sans-serif;
       color: var(--text);
-      background: radial-gradient(circle at 20% 10%, rgba(251, 191, 36, 0.15), transparent 45%), #090e1a;
+      background: radial-gradient(circle at 20% 8%, rgba(251, 191, 36, 0.14), transparent 42%), #090e1a;
       overflow-x: hidden;
     }
-    body.dark-side { background: radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.22), transparent 50%), #0a0612; }
+    body.dark-side { background: radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.2), transparent 50%), #0a0612; }
     header {
-      position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px);
-      background: rgba(9, 14, 26, 0.86); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px);
+      background: rgba(9, 14, 26, 0.88); border-bottom: 1px solid var(--border);
       padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; color: var(--gold); }
@@ -601,96 +581,82 @@ const HTML = `<!doctype html>
       display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
       font-size: 11px; font-weight: 700; background: rgba(255,255,255,0.08); border: 1px solid var(--border);
     }
-    .container { max-width: 1220px; margin: 0 auto; padding: 20px; }
+    .container { max-width: 1160px; margin: 0 auto; padding: 20px; }
     .panel {
       background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 20px;
-      box-shadow: 0 16px 36px rgba(0,0,0,0.35); animation: fadeUp 0.25s ease both;
+      box-shadow: 0 14px 30px rgba(0,0,0,0.35);
     }
-    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
     input, select, button {
       font: inherit; border-radius: 11px; border: 1px solid var(--border);
-      padding: 9px 13px; background: rgba(11, 17, 29, 0.92); color: var(--text);
-      transition: transform 0.14s ease, filter 0.16s ease;
+      padding: 9px 13px; background: #0c1322; color: var(--text);
     }
     button { cursor: pointer; font-weight: 700; font-size: 13px; background: var(--gold); color: #0f172a; border: none; }
-    button:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    button:hover { filter: brightness(1.06); }
     button.play-btn { background: var(--mint); color: #06281e; }
-    button.secondary { background: rgba(30, 41, 59, 0.88); color: var(--text); border: 1px solid var(--border); }
+    button.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
     button.warn { background: #f59e0b; color: #111827; }
     button.danger { background: #ef4444; color: #fff; }
-    button.hint-btn { background: var(--sky); color: #082f49; }
 
-    .profile-bar {
-      display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;
-      padding: 12px 16px; border-radius: 16px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border);
-    }
-    .welcome-strip {
-      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
-      margin-bottom: 16px; padding: 14px 18px; border-radius: 18px;
-      background: linear-gradient(135deg, rgba(251,191,36,0.14), rgba(56,189,248,0.14));
-      border: 1px solid var(--border);
+    .bar {
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      margin-bottom: 18px; padding: 12px 16px; border-radius: 16px;
+      background: #101828; border: 1px solid var(--border);
     }
 
-    .games-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
-    .big-flip-scene { height: 270px; perspective: 950px; }
-    .big-flip-inner {
+    /* Game Flip Cards */
+    .cards-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+      gap: 16px; margin-top: 14px;
+    }
+    .game-flip { height: 255px; perspective: 900px; }
+    .game-flip-inner {
       position: relative; width: 100%; height: 100%;
-      transform-style: preserve-3d; transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d; transition: transform 0.45s ease;
     }
-    .big-flip-inner.flipped { transform: rotateY(180deg); }
-    .big-face {
+    .game-flip-inner.flipped { transform: rotateY(180deg); }
+    .game-side {
       position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-      border-radius: 20px; padding: 18px; border: 2px solid rgba(255,255,255,0.2);
+      border-radius: 18px; padding: 16px; border: 2px solid rgba(255,255,255,0.18);
       display: flex; flex-direction: column; justify-content: space-between;
     }
-    .big-back { transform: rotateY(180deg); background: #131c2e; overflow-y: auto; }
-    .g-wonder { background: linear-gradient(150deg, #4f46e5, #7c3aed); }
-    .g-liars { background: linear-gradient(150deg, #e11d48, #be123c); }
-    .g-flip { background: linear-gradient(150deg, #0284c7, #2563eb); }
-    .g-original { background: linear-gradient(150deg, #059669, #047857); }
-    .mode-thumb { width: 48px; height: 36px; border-radius: 8px; object-fit: cover; background: rgba(0,0,0,0.25); }
+    .game-back { transform: rotateY(180deg); background: #182236; overflow-y: auto; }
+    .m-wonder { background: linear-gradient(150deg, #4f46e5, #7c3aed); }
+    .m-liars { background: linear-gradient(150deg, #e11d48, #be123c); }
+    .m-flip { background: linear-gradient(150deg, #0284c7, #2563eb); }
+    .m-original { background: linear-gradient(150deg, #059669, #047857); }
+    .mode-img { width: 42px; height: 34px; border-radius: 8px; object-fit: cover; background: rgba(0,0,0,0.25); }
 
-    /* Table View & Fanned Hand View */
-    .felt-table {
-      margin: 16px 0; padding: 20px 16px; border-radius: 24px;
-      background: radial-gradient(ellipse at center, rgba(16,185,129,0.24), rgba(9,20,26,0.92));
+    /* Table & Fanned Hand */
+    .table-box {
+      margin: 16px 0; padding: 20px 14px; border-radius: 22px;
+      background: radial-gradient(ellipse at center, rgba(16,185,129,0.2), rgba(9,18,24,0.94));
       border: 1px solid rgba(52,211,153,0.3);
     }
-    .seats { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .seats { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
     .seat {
-      background: rgba(11,17,29,0.86); border: 1px solid var(--border);
-      border-radius: 15px; padding: 10px 14px; min-width: 145px; text-align: center;
-      transition: transform 0.2s ease, border-color 0.2s ease;
+      background: #0d1424; border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px 14px; min-width: 140px; text-align: center;
     }
-    .seat.active { border-color: var(--mint); transform: translateY(-3px); }
-    .mini-fan { display: flex; justify-content: center; height: 26px; margin-top: 6px; }
-    .mini-card {
-      width: 17px; height: 24px; border-radius: 4px;
-      background: #1e293b; border: 1px solid rgba(255,255,255,0.55); margin-left: -7px;
-    }
-    .mini-card:first-child { margin-left: 0; }
-    .center-area { display: flex; justify-content: center; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .seat.active { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint); }
+    .center-row { display: flex; justify-content: center; align-items: center; gap: 20px; flex-wrap: wrap; }
 
-    .flip-scene { width: 90px; height: 128px; perspective: 800px; animation: cardIn 0.24s ease both; }
-    @keyframes cardIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-    .flip-card {
+    .card-wrap { width: 88px; height: 124px; perspective: 700px; }
+    .card-3d {
       position: relative; width: 100%; height: 100%;
-      transform-style: preserve-3d; transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d; transition: transform 0.35s ease;
     }
-    .flip-card.flipped { transform: rotateY(180deg); }
-    .uno-card {
+    .card-3d.flipped { transform: rotateY(180deg); }
+    .card-face {
       position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-      border-radius: 14px; padding: 8px; display: flex; flex-direction: column; justify-content: space-between;
-      font-weight: 800; border: 2px solid rgba(255,255,255,0.88); cursor: pointer; user-select: none;
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      border-radius: 13px; padding: 8px; display: flex; flex-direction: column; justify-content: space-between;
+      font-weight: 800; border: 2px solid rgba(255,255,255,0.85); cursor: pointer; user-select: none;
     }
-    .uno-card.back-face { transform: rotateY(180deg); }
-    .flip-scene:hover .flip-card:not(.flipped) { transform: translateY(-8px); }
-    .flip-scene:hover .flip-card.flipped { transform: rotateY(180deg) translateY(-8px); }
-    .flip-scene.hinted .uno-card.front-face { border-color: var(--mint); box-shadow: 0 0 20px rgba(52,211,153,0.75); }
-    .flip-btn {
+    .card-face.back { transform: rotateY(180deg); }
+    .card-wrap.playable .card-face.front { border-color: var(--mint); box-shadow: 0 0 14px rgba(52,211,153,0.65); }
+    .card-wrap:hover { transform: translateY(-6px); }
+    .mini-flip {
       align-self: flex-start; padding: 2px 6px; font-size: 10px; border-radius: 6px;
-      background: rgba(15,23,42,0.72); color: #fff; border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(15,23,42,0.75); color: #fff; border: 1px solid rgba(255,255,255,0.35);
     }
     .c-red { background: linear-gradient(155deg, #f43f5e, #be123c); color: #fff; }
     .c-yellow { background: linear-gradient(155deg, #fde047, #eab308); color: #111827; }
@@ -702,160 +668,137 @@ const HTML = `<!doctype html>
     .c-purple { background: linear-gradient(155deg, #c084fc, #7e22ce); color: #fff; }
     .c-wild { background: linear-gradient(135deg, #1e293b, #475569); color: var(--gold); border-color: var(--gold); }
 
-    .fanned-hand {
+    .hand-fan {
       display: flex; justify-content: center; align-items: flex-end; flex-wrap: wrap;
-      padding: 16px 10px 8px; min-height: 150px;
+      gap: 6px; padding: 14px 6px 6px; min-height: 142px;
     }
-    .fanned-hand .flip-scene { margin-left: -16px; transition: margin 0.2s ease, transform 0.2s ease; }
-    .fanned-hand .flip-scene:first-child { margin-left: 0; }
-    .fanned-hand:hover .flip-scene { margin-left: 6px; }
-    .fanned-hand:hover .flip-scene:first-child { margin-left: 0; }
 
-    .helper-buddy {
+    .pip-helper {
       position: fixed; left: 16px; bottom: 16px; z-index: 30;
-      display: flex; align-items: flex-end; gap: 8px; max-width: 320px;
-      animation: floatBob 3.2s ease-in-out infinite;
+      display: flex; align-items: flex-end; gap: 8px; max-width: 310px;
     }
-    @keyframes floatBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-    .helper-avatar {
-      width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
-      background: #38bdf8; border: 2px solid #fff; overflow: hidden; cursor: pointer;
+    .pip-btn {
+      width: 44px; height: 44px; border-radius: 50%; padding: 0; overflow: hidden;
+      border: 2px solid #fff; background: var(--sky); flex-shrink: 0;
     }
-    .helper-avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .helper-bubble {
-      background: rgba(15,23,42,0.94); border: 1px solid rgba(56,189,248,0.45);
-      border-radius: 14px; padding: 9px 12px; font-size: 12px; line-height: 1.35;
+    .pip-btn img { width: 100%; height: 100%; object-fit: cover; }
+    .pip-msg {
+      background: #10192b; border: 1px solid rgba(56,189,248,0.45);
+      border-radius: 13px; padding: 8px 11px; font-size: 12px; line-height: 1.35;
     }
 
-    .subgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; margin-top: 18px; }
-    .list-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 16px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
     footer {
-      max-width: 1220px; margin: 14px auto 28px; padding: 0 20px;
+      max-width: 1160px; margin: 14px auto 28px; padding: 0 20px;
       display: flex; justify-content: space-between; font-size: 12px; color: var(--muted);
     }
-    .modal-backdrop {
+    .modal {
       position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center;
-      background: rgba(2,6,12,0.72); backdrop-filter: blur(6px); padding: 16px;
+      background: rgba(2,6,12,0.72); padding: 16px;
     }
-    .modal-backdrop.open { display: flex; }
-    .modal-card {
-      width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border);
-      border-radius: 18px; padding: 20px; text-align: center;
+    .modal.open { display: flex; }
+    .modal-box {
+      width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 20px;
     }
     .toast {
       position: fixed; right: 20px; bottom: 20px; z-index: 50;
-      padding: 11px 16px; border-radius: 12px; font-weight: 700; font-size: 13px;
-      background: #0f172a; border: 1px solid var(--gold); opacity: 0; transform: translateY(10px);
-      transition: all 0.2s ease; pointer-events: none;
+      padding: 10px 15px; border-radius: 12px; font-weight: 700; font-size: 13px;
+      background: #0f172a; border: 1px solid var(--gold); opacity: 0; transition: opacity 0.2s ease; pointer-events: none;
     }
-    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.show { opacity: 1; }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <img src="/assets/icon.png" alt="Icon" onerror="this.style.display='none'" />
-      <img src="/assets/logo.png" alt="Logo" onerror="this.style.display='none'" />
+      <img src="/assets/logo.png" alt="Sedhai Games" onerror="this.style.display='none'" />
       <span>Sedhai Games</span>
       <span class="pill">uno.sedhai.com</span>
       <span class="pill" style="color:var(--gold)">${APP_VERSION}</span>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer">
-        <input id="rulesAsPlayedToggle" type="checkbox" checked />
-        <span>Rules as Played</span>
-      </label>
-      <button id="soundToggleBtn" class="secondary" style="padding:7px 10px;font-size:12px">🔊 Sound</button>
-      <button id="accountModalBtn" class="secondary" style="padding:7px 10px;font-size:12px">👤 Account</button>
-      <button id="hubNavBtn" class="secondary" style="padding:7px 10px;font-size:12px">🃏 Games</button>
+      <button id="soundBtn" class="secondary" style="padding:7px 10px;font-size:12px">🔊 Sound</button>
+      <button id="accountBtn" class="secondary" style="padding:7px 10px;font-size:12px">👤 Account</button>
+      <button id="hubBtn" class="secondary" style="padding:7px 10px;font-size:12px">🃏 Games</button>
     </div>
   </header>
 
   <div class="container">
-    <div class="profile-bar">
-      <span style="font-size:12px;color:var(--muted)">Nickname:</span>
-      <input id="nicknameInput" style="max-width:165px;font-weight:700" />
-      <button id="shuffleNickBtn" class="secondary">🎲 Random</button>
-      <button id="hardResetBtn" class="secondary">♻ Hard Reset</button>
-      <span id="accountStatusPill" class="pill">Auto-Saved</span>
+    <div class="bar">
+      <span style="font-size:12px;color:var(--muted)">Player:</span>
+      <input id="nickInput" style="max-width:165px;font-weight:700" />
+      <button id="randNickBtn" class="secondary">🎲 Random</button>
+      <button id="resetBtn" class="secondary">♻ Hard Reset</button>
+      <span id="accBadge" class="pill">Local Save</span>
       <span style="margin-left:auto;font-size:12px;color:var(--muted)">
-        Wins: <strong id="localWinsText" style="color:var(--mint)">0</strong> • Games: <strong id="localGamesText" style="color:var(--gold)">0</strong>
+        Wins: <strong id="winsVal" style="color:var(--mint)">0</strong> • Games: <strong id="gamesVal" style="color:var(--gold)">0</strong>
       </span>
     </div>
 
-    <div id="homeView">
-      <div class="welcome-strip">
-        <div>
-          <strong style="color:var(--gold);font-size:16px">Welcome to Sedhai Games (${APP_VERSION})</strong>
-          <div id="welcomeFact" style="font-size:12px;color:#bae6fd;margin-top:3px"></div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input id="quickJoinCode" placeholder="Room Code" style="width:120px;text-transform:uppercase;font-weight:700" />
-          <button id="quickJoinBtn" class="secondary">Join Code</button>
-        </div>
-      </div>
-
+    <!-- GAME HUB -->
+    <div id="hubView">
       <div class="panel">
-        <h2 style="margin:0;color:var(--gold)">Flip Cards for Rules & Facts — Click Play to Start!</h2>
-        <div id="bigFlipGrid" class="games-grid"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div>
+            <h2 style="margin:0;color:var(--gold)">Choose a Game</h2>
+            <div id="factLine" style="font-size:12px;color:#bae6fd;margin-top:4px"></div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <input id="joinCodeInput" placeholder="Room Code" style="width:115px;text-transform:uppercase;font-weight:700" />
+            <button id="joinCodeBtn" class="secondary">Join</button>
+          </div>
+        </div>
+        <div id="modeCards" class="cards-grid"></div>
       </div>
 
-      <div class="subgrid">
+      <div class="two-col">
         <div class="panel">
           <h3 style="margin-top:0">🏆 Leaderboard</h3>
-          <div id="leaderboardBox"></div>
+          <div id="leaderBox"></div>
         </div>
         <div class="panel">
-          <h3 style="margin-top:0">📜 Match History</h3>
-          <div id="historyBox"></div>
-        </div>
-        <div class="panel">
-          <h3 style="margin-top:0">🌐 Active Rooms</h3>
-          <div id="openRoomsBox"></div>
+          <h3 style="margin-top:0">📜 Recent Matches</h3>
+          <div id="histBox"></div>
         </div>
       </div>
     </div>
 
-    <div id="gameView" style="display:none">
+    <!-- GAME TABLE -->
+    <div id="tableView" style="display:none">
       <div class="panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <h2 id="roomTitle" style="margin:0">Room</h2>
-              <span id="sideBadge" class="pill">LIGHT SIDE</span>
-              <span id="dirBadge" class="pill">↻ CLOCKWISE</span>
-              <span id="stackBadge" class="pill" style="display:none;color:#fca5a5;border-color:#ef4444"></span>
-            </div>
-            <div style="margin-top:6px;font-size:13px;color:var(--muted)">
-              Color: <strong id="activeColor" style="text-transform:uppercase;color:var(--text)"></strong>
-              • <span id="perspectiveLabel">Seat View</span>
+            <h2 id="tableTitle" style="margin:0">Table</h2>
+            <div style="margin-top:5px;font-size:12px;color:var(--muted)">
+              Color: <strong id="colorVal" style="text-transform:uppercase;color:var(--text)"></strong>
+              • <span id="sideVal">LIGHT SIDE</span>
+              • <span id="turnStatus"></span>
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="flipAllBtn" class="secondary">↻ Flip Hand</button>
-            <button id="qrBtn" class="secondary">Invite QR</button>
-            <button id="addBotBtn" class="secondary">+ Bot</button>
-            <button id="startBtn" class="play-btn">▶ Deal</button>
-            <button id="leaveBtn" class="secondary">Games</button>
+            <button id="flipHandBtn" class="secondary">↻ Flip Hand</button>
+            <button id="botBtn" class="secondary">+ Bot</button>
+            <button id="dealBtn" class="play-btn">▶ Deal</button>
+            <button id="backHubBtn" class="secondary">Games</button>
           </div>
         </div>
 
-        <div id="ruleAsPlayedBox" class="list-row" style="display:none;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);border-radius:12px;padding:10px 14px;margin-top:12px"></div>
-        <div id="hintBanner" class="list-row" style="display:none;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);border-radius:12px;padding:10px 14px;margin-top:10px"></div>
+        <div id="ruleStrip" class="row" style="display:none;background:rgba(251,191,36,0.12);border-radius:10px;padding:8px 12px;margin-top:10px"></div>
 
-        <div class="felt-table">
-          <div id="opponentsRow" class="seats"></div>
-          <div class="center-area">
+        <div class="table-box">
+          <div id="seatsRow" class="seats"></div>
+          <div class="center-row">
             <div>
-              <div style="font-size:11px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;text-align:center">Discard</div>
-              <div id="topCardBox"></div>
+              <div style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:5px">Discard</div>
+              <div id="discardSlot"></div>
             </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;max-width:420px">
-              <button id="drawBtn" class="secondary">Draw Card</button>
-              <button id="hintBtn" class="hint-btn">💡 Hint</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;max-width:380px">
+              <button id="drawBtn" class="secondary">Draw</button>
               <button id="unoBtn" class="warn">UNO!</button>
               <button id="liarBtn" class="danger" style="display:none">LIAR!</button>
-              <select id="wildColorPick">
+              <select id="wildPick">
                 <option value="red">Red</option>
                 <option value="blue">Blue</option>
                 <option value="green">Green</option>
@@ -867,60 +810,42 @@ const HTML = `<!doctype html>
               </select>
             </div>
           </div>
-          <div id="winnerBanner" style="display:none;margin-top:14px;padding:12px 16px;border-radius:14px;background:rgba(52,211,153,0.2);border:1px solid var(--mint);font-weight:800;font-size:16px"></div>
+          <div id="winBanner" style="display:none;margin-top:12px;padding:10px 14px;border-radius:12px;background:rgba(52,211,153,0.2);border:1px solid var(--mint);font-weight:800"></div>
         </div>
 
-        <h3 style="margin:6px 0 0 0">Your Fanned Hand <span style="font-size:12px;font-weight:400;color:var(--muted)">(tap card to play • ↻ to flip)</span></h3>
-        <div id="handBox" class="fanned-hand"></div>
+        <h3 style="margin:6px 0 0 0">Your Hand <span style="font-size:12px;font-weight:400;color:var(--muted)">(green border = playable • ↻ = flip)</span></h3>
+        <div id="handRow" class="hand-fan"></div>
       </div>
 
-      <div class="subgrid">
-        <div class="panel">
-          <h3 style="margin-top:0">Room Log</h3>
-          <div id="logBox"></div>
-        </div>
-        <div class="panel">
-          <h3 style="margin-top:0">🏆 Leaderboard</h3>
-          <div id="gameLeaderboardBox"></div>
-        </div>
+      <div class="panel" style="margin-top:16px">
+        <h3 style="margin-top:0">Table Log</h3>
+        <div id="logList"></div>
       </div>
     </div>
   </div>
 
   <footer>
     <span>Sedhai Games • <strong>${APP_VERSION}</strong></span>
-    <span>HTTPS Enforced</span>
+    <span>HTTPS Active</span>
   </footer>
 
-  <div class="helper-buddy">
-    <div id="helperAvatar" class="helper-avatar" title="Tap Pip for an UNO fact!">
-      <img src="/assets/icon.png" alt="Pip" onerror="this.parentNode.textContent='🃏'" />
-    </div>
-    <div id="helperBubble" class="helper-bubble">
-      <strong>Pip:</strong> Click <strong>Play</strong> on any flip card to enter the table!
-    </div>
+  <div class="pip-helper">
+    <button id="pipBtn" class="pip-btn" title="Tap Pip for an UNO fact!">
+      <img src="/assets/logo.png" alt="Pip" onerror="this.outerHTML='🃏'" />
+    </button>
+    <div id="pipText" class="pip-msg"><strong>Pip:</strong> Tap <strong>Play</strong> on any card to start!</div>
   </div>
 
-  <div id="accountModal" class="modal-backdrop">
-    <div class="modal-card" style="text-align:left">
+  <div id="accModal" class="modal">
+    <div class="modal-box">
       <h3 style="margin-top:0">Player Account</h3>
-      <p style="font-size:12px;color:var(--muted)">Local stats save automatically. Create or sign in to save wins and history.</p>
+      <p style="font-size:12px;color:var(--muted)">Local progress saves automatically. Add an account to sync wins and history.</p>
       <div style="display:flex;flex-direction:column;gap:10px">
-        <input id="accUserInput" placeholder="Username" />
-        <input id="accPinInput" type="password" placeholder="Optional PIN" />
-        <button id="saveAccountBtn">Save / Sign In</button>
-        <button id="closeAccountBtn" class="secondary">Close</button>
+        <input id="accUser" placeholder="Username" />
+        <input id="accPin" type="password" placeholder="Optional PIN" />
+        <button id="saveAccBtn">Save / Sign In</button>
+        <button id="closeAccBtn" class="secondary">Close</button>
       </div>
-    </div>
-  </div>
-
-  <div id="qrModal" class="modal-backdrop">
-    <div class="modal-card">
-      <h3 style="margin-top:0">Invite Friends</h3>
-      <p style="font-size:13px;color:var(--muted)">Code: <strong id="modalCode" style="color:var(--text)"></strong></p>
-      <div id="qrBox" style="display:flex;justify-content:center;margin:12px 0"></div>
-      <div id="shareUrl" style="font-size:12px;color:var(--muted);word-break:break-all;margin-bottom:14px"></div>
-      <button id="closeQrBtn" class="secondary" style="width:100%">Close</button>
     </div>
   </div>
 
@@ -928,38 +853,34 @@ const HTML = `<!doctype html>
 
 <script>
   const BUILD_VERSION = "${APP_VERSION}";
-  const ADJECTIVES = ["Sunny", "Turbo", "Cosmic", "Happy", "Zippy", "Clever", "Lucky", "Mighty"];
+  const ADJS = ["Sunny", "Turbo", "Cosmic", "Happy", "Zippy", "Clever", "Lucky", "Mighty"];
   const ANIMALS = ["Panda", "Gecko", "Fox", "Otter", "Falcon", "Koala", "Tiger", "Dolphin"];
-  const STORAGE_KEY = "sedhai_uno_profile_" + BUILD_VERSION;
+  const STORE_KEY = "sedhai_uno_" + BUILD_VERSION;
 
   const MODES = [
     {
       id: "wonder", name: "UNO Wonder", tag: "Magic Twists", image: "/assets/logo.png",
       fact: "Wonder cards bring surprise draws and hand swaps every round.",
-      desc: "Wonder Surge draws, Miracle Swaps, and dual-sided 3D flip cards.",
-      rules: ["Wonder Surge sends +2 cards; Miracle Swap trades hands.", "Click ↻ on any card to flip in 3D.", "Match color, value, or Wild."],
-      hint: "Use Miracle Swap when your hand is big and a rival has fewer cards."
+      desc: "Wonder Surge draws, Miracle Swaps, and 3D flip cards.",
+      rules: ["Wonder Surge sends +2 cards; Miracle Swap trades hands.", "Tap ↻ on any card to flip in 3D.", "Match color, value, or Wild."]
     },
     {
       id: "liars", name: "UNO Liars", tag: "Bluff & Catch", image: "/assets/icon.png",
-      fact: "Call LIAR! whenever a player rushes a move or looks like they bluffed.",
-      desc: "Play bold moves and click LIAR! to challenge opponents.",
-      rules: ["Click LIAR! after an opponent plays.", "Caught bluffers draw +3 cards; false calls cost +3."],
-      hint: "Watch opponents right after they draw cards."
+      fact: "Hit LIAR! whenever an opponent rushes a play or looks like they bluffed.",
+      desc: "Play bold moves and call LIAR! to catch opponents.",
+      rules: ["Tap LIAR! after an opponent plays.", "Caught bluffers draw +3 cards; false calls cost +3."]
     },
     {
       id: "flip", name: "UNO Flip!", tag: "Light & Dark", image: "/assets/logo.png",
       fact: "Switching sides changes active colors and action penalties.",
       desc: "Toggle between Light Side and Dark Side with bigger penalties.",
-      rules: ["Flip cards switch Light and Dark sides.", "Dark Side adds Pink, Teal, Orange, and Purple."],
-      hint: "Check the active side badge before playing."
+      rules: ["Flip cards switch Light and Dark sides.", "Dark Side adds Pink, Teal, Orange, and Purple."]
     },
     {
       id: "original", name: "Original UNO", tag: "Classic Fun", image: "/assets/icon.png",
       fact: "Classic UNO is quick to learn and great for groups of any size.",
       desc: "Classic UNO with Skip, Reverse, +2, Wild, and Wild +4.",
-      rules: ["Match color, value, or play a Wild.", "Click UNO! when down to 1 card."],
-      hint: "Match the active color first and keep Wild +4 cards in reserve."
+      rules: ["Match color, value, or play a Wild.", "Tap UNO! when down to 1 card."]
     }
   ];
 
@@ -969,64 +890,52 @@ const HTML = `<!doctype html>
     "Flip-style decks switch between bright and bold sides so a single card changes the whole mood."
   ];
 
-  function randomNickname() {
-    return ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)] +
+  function randNick() {
+    return ADJS[Math.floor(Math.random() * ADJS.length)] +
       ANIMALS[Math.floor(Math.random() * ANIMALS.length)] +
       Math.floor(10 + Math.random() * 89);
   }
 
-  function seedProfile() {
+  function freshProfile() {
     return {
       buildVersion: BUILD_VERSION,
-      nickname: randomNickname(),
+      nickname: randNick(),
       accountUsername: "",
       wins: 0,
       gamesPlayed: 0,
       history: [],
-      sound: true,
-      rulesAsPlayed: true
+      sound: true
     };
   }
 
   function loadProfile() {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-      if (saved.buildVersion !== BUILD_VERSION) return seedProfile();
-      return Object.assign(seedProfile(), saved);
+      const s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+      if (s.buildVersion !== BUILD_VERSION) return freshProfile();
+      return Object.assign(freshProfile(), s);
     } catch {
-      return seedProfile();
+      return freshProfile();
     }
   }
 
   let profile = loadProfile();
   function saveProfile() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch {}
-    renderTopBar();
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(profile)); } catch {}
+    drawHeaderStats();
   }
 
   let session = { code: null, playerId: null };
   let latestRoom = null;
   let lastVersion = -1;
-  let pollTimer = null;
+  let pollId = null;
   let lastEventId = null;
-  let showHint = false;
-  let flipAll = false;
-  const flippedCards = new Set();
-  const flippedModes = new Set();
-  let factIndex = 0;
+  let flipHandAll = false;
+  const flippedIds = new Set();
+  const flippedModeIds = new Set();
+  let factPos = 0;
   let audioCtx = null;
 
-  function showHub() {
-    document.getElementById("gameView").style.display = "none";
-    document.getElementById("homeView").style.display = "block";
-  }
-
-  function showGame() {
-    document.getElementById("homeView").style.display = "none";
-    document.getElementById("gameView").style.display = "block";
-  }
-
-  function playSound(kind) {
+  function playTone(type) {
     if (!profile.sound) return;
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1037,214 +946,205 @@ const HTML = `<!doctype html>
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.connect(gain); gain.connect(audioCtx.destination);
-      osc.type = kind === "bonk" || kind === "liar" ? "sawtooth" : kind === "boing" || kind === "flip" ? "triangle" : "sine";
-      osc.frequency.setValueAtTime(kind === "bonk" ? 210 : kind === "star" ? 540 : 400, now);
-      gain.gain.setValueAtTime(0.09, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.start(now); osc.stop(now + 0.19);
+      osc.type = type === "bonk" || type === "liar" ? "sawtooth" : type === "flip" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(type === "bonk" ? 210 : type === "star" ? 540 : 410, now);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now); osc.stop(now + 0.17);
     } catch {}
   }
 
-  function showToast(msg) {
+  function toast(msg) {
     const el = document.getElementById("toast");
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove("show"), 2200);
+    el._t = setTimeout(() => el.classList.remove("show"), 2000);
   }
 
-  function renderTopBar() {
-    document.getElementById("nicknameInput").value = profile.nickname;
-    document.getElementById("localWinsText").textContent = profile.wins;
-    document.getElementById("localGamesText").textContent = profile.gamesPlayed;
-    document.getElementById("soundToggleBtn").textContent = profile.sound ? "🔊 Sound" : "🔇 Mute";
-    document.getElementById("rulesAsPlayedToggle").checked = profile.rulesAsPlayed;
-    document.getElementById("accountStatusPill").textContent = profile.accountUsername ? ("Account: " + profile.accountUsername) : "Auto-Saved";
-    document.getElementById("welcomeFact").textContent = "✨ " + FACTS[factIndex % FACTS.length];
+  function drawHeaderStats() {
+    document.getElementById("nickInput").value = profile.nickname;
+    document.getElementById("winsVal").textContent = profile.wins;
+    document.getElementById("gamesVal").textContent = profile.gamesPlayed;
+    document.getElementById("soundBtn").textContent = profile.sound ? "🔊 Sound" : "🔇 Mute";
+    document.getElementById("accBadge").textContent = profile.accountUsername ? ("Account: " + profile.accountUsername) : "Local Save";
+    document.getElementById("factLine").textContent = "✨ " + FACTS[factPos % FACTS.length];
   }
 
   function renderModeCards() {
-    const grid = document.getElementById("bigFlipGrid");
-    grid.innerHTML = "";
+    const box = document.getElementById("modeCards");
+    box.innerHTML = "";
     MODES.forEach((m) => {
-      const isFlipped = flippedModes.has(m.id);
-      const scene = document.createElement("div");
-      scene.className = "big-flip-scene";
+      const isFlipped = flippedModeIds.has(m.id);
+      const wrap = document.createElement("div");
+      wrap.className = "game-flip";
 
       const inner = document.createElement("div");
-      inner.className = "big-flip-inner" + (isFlipped ? " flipped" : "");
+      inner.className = "game-flip-inner" + (isFlipped ? " flipped" : "");
 
       const front = document.createElement("div");
-      front.className = "big-face g-" + m.id;
+      front.className = "game-side m-" + m.id;
       front.innerHTML =
-        '<div><div style="display:flex;justify-content:space-between;align-items:center"><span class="pill">' + m.tag + '</span>' +
-        '<img src="' + m.image + '" alt="' + m.name + '" class="mode-thumb" onerror="this.style.display=\'none\'" /></div>' +
+        '<div><div style="display:flex;justify-content:space-between;align-items:center">' +
+        '<span class="pill">' + m.tag + '</span>' +
+        '<img src="' + m.image + '" alt="' + m.name + '" class="mode-img" onerror="this.style.display=\'none\'" /></div>' +
         '<h3 style="margin:10px 0 6px 0;font-size:20px">' + m.name + '</h3>' +
         '<p style="margin:0;font-size:13px;opacity:0.95">' + m.desc + '</p></div>' +
         '<div style="display:flex;gap:8px"></div>';
-      const fBtns = front.lastChild;
+
+      const fBar = front.lastChild;
       const fFlip = document.createElement("button");
-      fFlip.type = "button"; fFlip.className = "secondary"; fFlip.textContent = "↻ Flip Card";
-      fFlip.onclick = () => { flippedModes.add(m.id); playSound("flip"); renderModeCards(); };
+      fFlip.type = "button"; fFlip.className = "secondary"; fFlip.textContent = "↻ Rules";
+      fFlip.onclick = () => { flippedModeIds.add(m.id); playTone("flip"); renderModeCards(); };
       const fPlay = document.createElement("button");
       fPlay.type = "button"; fPlay.className = "play-btn"; fPlay.textContent = "▶ Play";
-      fPlay.onclick = () => startRoomMode(m.id);
-      fBtns.appendChild(fFlip); fBtns.appendChild(fPlay);
+      fPlay.onclick = () => launchMode(m.id);
+      fBar.appendChild(fFlip); fBar.appendChild(fPlay);
 
       const back = document.createElement("div");
-      back.className = "big-face big-back";
+      back.className = "game-side game-back";
       back.innerHTML =
-        '<div><strong style="color:var(--gold)">' + m.name + ' — Rules & Fact</strong>' +
+        '<div><strong style="color:var(--gold)">' + m.name + '</strong>' +
         '<p style="font-size:12px;color:#bae6fd;margin:6px 0">✨ ' + m.fact + '</p>' +
-        '<ul style="margin:6px 0 0 16px;padding:0;font-size:12px;color:#e2e8f0;line-height:1.45">' +
+        '<ul style="margin:6px 0 0 16px;padding:0;font-size:12px;line-height:1.45">' +
         m.rules.map(r => "<li>" + r + "</li>").join("") + '</ul></div><div style="display:flex;gap:8px"></div>';
-      const bBtns = back.lastChild;
+
+      const bBar = back.lastChild;
       const bFlip = document.createElement("button");
-      bFlip.type = "button"; bFlip.className = "secondary"; bFlip.textContent = "↺ Front";
-      bFlip.onclick = () => { flippedModes.delete(m.id); playSound("flip"); renderModeCards(); };
+      bFlip.type = "button"; bFlip.className = "secondary"; bFlip.textContent = "↺ Card";
+      bFlip.onclick = () => { flippedModeIds.delete(m.id); playTone("flip"); renderModeCards(); };
       const bPlay = document.createElement("button");
       bPlay.type = "button"; bPlay.className = "play-btn"; bPlay.textContent = "▶ Play";
-      bPlay.onclick = () => startRoomMode(m.id);
-      bBtns.appendChild(bFlip); bBtns.appendChild(bPlay);
+      bPlay.onclick = () => launchMode(m.id);
+      bBar.appendChild(bFlip); bBar.appendChild(bPlay);
 
-      inner.appendChild(front); inner.appendChild(back); scene.appendChild(inner); grid.appendChild(scene);
+      inner.appendChild(front); inner.appendChild(back); wrap.appendChild(inner); box.appendChild(wrap);
     });
   }
 
-  function renderMeta(leaderboard, openRooms) {
-    const lbHtml = (leaderboard || []).length
-      ? leaderboard.map((r, i) => '<div class="list-row"><span><strong>#' + (i + 1) + ' ' + r.username + '</strong> (' + r.gamesPlayed + 'g)</span><strong style="color:var(--mint)">' + r.wins + 'W</strong></div>').join("")
+  function renderLists(leaderboard) {
+    document.getElementById("leaderBox").innerHTML = (leaderboard || []).length
+      ? leaderboard.map((r, i) => '<div class="row"><span><strong>#' + (i + 1) + ' ' + r.username + '</strong> (' + r.gamesPlayed + 'g)</span><strong style="color:var(--mint)">' + r.wins + 'W</strong></div>').join("")
       : '<div style="font-size:12px;color:var(--muted)">No accounts yet.</div>';
-    document.getElementById("leaderboardBox").innerHTML = lbHtml;
-    document.getElementById("gameLeaderboardBox").innerHTML = lbHtml;
 
-    const myAcc = (leaderboard || []).find(r => r.username.toLowerCase() === (profile.accountUsername || profile.nickname).toLowerCase());
-    const hist = (myAcc?.history && myAcc.history.length) ? myAcc.history : profile.history;
-    document.getElementById("historyBox").innerHTML = hist.length
-      ? hist.slice(0, 8).map(h => '<div class="list-row"><span>' + h.modeName + ' • <strong>' + h.winner + '</strong></span><span class="pill">' + (h.won ? "WON" : "PLAYED") + '</span></div>').join("")
+    const acc = (leaderboard || []).find(r => r.username.toLowerCase() === (profile.accountUsername || profile.nickname).toLowerCase());
+    const hist = (acc?.history && acc.history.length) ? acc.history : profile.history;
+    document.getElementById("histBox").innerHTML = hist.length
+      ? hist.slice(0, 6).map(h => '<div class="row"><span>' + h.modeName + ' • <strong>' + h.winner + '</strong></span><span class="pill">' + (h.won ? "WON" : "PLAYED") + '</span></div>').join("")
       : '<div style="font-size:12px;color:var(--muted)">No matches played yet.</div>';
-
-    document.getElementById("openRoomsBox").innerHTML = (openRooms || []).length
-      ? openRooms.map(r => '<div class="list-row"><span><strong>' + r.code + '</strong> • ' + r.modeName + ' (' + r.playerCount + 'p)</span><button class="secondary" style="padding:5px 10px;font-size:11px" onclick="joinRoomCode(\'' + r.code + '\')">Join</button></div>').join("")
-      : '<div style="font-size:12px;color:var(--muted)">Click Play on any game card to open a room.</div>';
   }
 
-  async function api(url, body) {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-    return res.json();
+  async function postJson(url, payload) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
+    return r.json();
   }
 
-  async function refreshBootstrap() {
+  async function syncHub() {
     renderModeCards();
     try {
-      const res = await fetch("/api/bootstrap?_=" + Date.now());
-      const data = await res.json();
-      if (data.ok) renderMeta(data.leaderboard, data.openRooms);
+      const r = await fetch("/api/bootstrap?_=" + Date.now());
+      const d = await r.json();
+      if (d.ok) renderLists(d.leaderboard);
     } catch {}
   }
 
-  async function startRoomMode(modeId) {
-    const nick = (document.getElementById("nicknameInput").value || profile.nickname || randomNickname()).trim();
+  async function launchMode(modeId) {
+    const nick = (document.getElementById("nickInput").value || profile.nickname || randNick()).trim();
     profile.nickname = nick; saveProfile();
-    const created = await api("/api/rooms/create", { name: nick, modeId });
-    if (!created.ok) return showToast(created.error || "Could not create room");
+    const created = await postJson("/api/rooms/create", { name: nick, modeId });
+    if (!created.ok) return toast(created.error || "Could not start game");
     session = { code: created.room.code, playerId: created.playerId };
-    const started = await api("/api/rooms/" + created.room.code + "/start", { playerId: created.playerId });
-    enterRoom(started.ok ? started.room : created.room);
+    const started = await postJson("/api/rooms/" + created.room.code + "/start", { playerId: created.playerId });
+    openTable(started.ok ? started.room : created.room);
   }
 
-  window.joinRoomCode = async function(code) {
+  async function joinCode(code) {
     const clean = (code || "").trim().toUpperCase();
     if (!clean) return;
-    const nick = (document.getElementById("nicknameInput").value || profile.nickname || randomNickname()).trim();
+    const nick = (document.getElementById("nickInput").value || profile.nickname || randNick()).trim();
     profile.nickname = nick; saveProfile();
-    const out = await api("/api/rooms/join", { name: nick, code: clean });
-    if (!out.ok) return showToast(out.error || "Room not found");
+    const out = await postJson("/api/rooms/join", { name: nick, code: clean });
+    if (!out.ok) return toast(out.error || "Room not found");
     session = { code: out.room.code, playerId: out.playerId };
-    enterRoom(out.room);
-  };
+    openTable(out.room);
+  }
 
-  function renderCard(f, isHinted, angle, onPlay, cardId) {
-    const isFlipped = cardId && (flipAll || flippedCards.has(cardId));
-    const scene = document.createElement("div");
-    scene.className = "flip-scene" + (isHinted ? " hinted" : "");
-    if (angle) scene.style.transform = "rotate(" + angle + "deg)";
+  function makeCardEl(f, isPlayable, canFlip, cardId, onClick) {
+    const flipped = cardId && (flipHandAll || flippedIds.has(cardId));
+    const wrap = document.createElement("div");
+    wrap.className = "card-wrap" + (isPlayable ? " playable" : "");
 
-    const flipper = document.createElement("div");
-    flipper.className = "flip-card" + (isFlipped ? " flipped" : "");
+    const card3d = document.createElement("div");
+    card3d.className = "card-3d" + (flipped ? " flipped" : "");
 
     const front = document.createElement("div");
-    front.className = "uno-card front-face c-" + (f.color || "wild");
-    if (cardId) {
-      const btn = document.createElement("button");
-      btn.type = "button"; btn.className = "flip-btn"; btn.textContent = "↻";
-      btn.onclick = (e) => {
+    front.className = "card-face front c-" + (f.color || "wild");
+    if (canFlip && cardId) {
+      const fb = document.createElement("button");
+      fb.type = "button"; fb.className = "mini-flip"; fb.textContent = "↻";
+      fb.onclick = (e) => {
         e.stopPropagation();
-        if (flippedCards.has(cardId)) flippedCards.delete(cardId); else flippedCards.add(cardId);
-        playSound("flip"); renderRoom(latestRoom, true);
+        if (flippedIds.has(cardId)) flippedIds.delete(cardId); else flippedIds.add(cardId);
+        playTone("flip"); drawTable(latestRoom, true);
       };
-      front.appendChild(btn);
+      front.appendChild(fb);
     }
     front.insertAdjacentHTML("beforeend",
       '<span style="font-size:13px">' + f.value.toUpperCase() + '</span>' +
       '<span style="text-align:center;font-size:18px">◆</span>' +
       '<span style="text-align:right;font-size:10px">' + (f.color || "WILD").toUpperCase() + '</span>'
     );
-    if (onPlay) front.onclick = onPlay;
+    if (onClick) front.onclick = onClick;
 
-    flipper.appendChild(front);
-    scene.appendChild(flipper);
-    return scene;
+    card3d.appendChild(front);
+    wrap.appendChild(card3d);
+    return wrap;
   }
 
-  function orderSeats(players, myId) {
-    const i = players.findIndex(p => p.id === myId);
-    if (i === -1) return players;
-    return players.slice(i + 1).concat(players.slice(0, i));
-  }
-
-  function enterRoom(room) {
-    showHint = false; flipAll = false; flippedCards.clear(); lastVersion = -1;
-    document.getElementById("hintBanner").style.display = "none";
-    showGame();
-    renderRoom(room, true);
-    clearInterval(pollTimer);
-    pollTimer = setInterval(async () => {
+  function openTable(room) {
+    flipHandAll = false; flippedIds.clear(); lastVersion = -1;
+    document.getElementById("hubView").style.display = "none";
+    document.getElementById("tableView").style.display = "block";
+    drawTable(room, true);
+    clearInterval(pollId);
+    pollId = setInterval(async () => {
       if (!session.code) return;
       try {
-        const res = await fetch("/api/rooms/" + session.code + "?playerId=" + session.playerId + "&_=" + Date.now());
-        const data = await res.json();
-        if (data.ok && data.room.version !== lastVersion) renderRoom(data.room, false);
+        const r = await fetch("/api/rooms/" + session.code + "?playerId=" + session.playerId + "&_=" + Date.now());
+        const d = await r.json();
+        if (d.ok && d.room.version !== lastVersion) drawTable(d.room, false);
       } catch {}
     }, 1050);
   }
 
-  function renderRoom(room, force) {
+  function drawTable(room, force) {
     if (!room) return;
     if (!force && room.version === lastVersion) return;
     lastVersion = room.version;
     latestRoom = room;
 
     document.body.classList.toggle("dark-side", Boolean(room.isDark));
-    document.getElementById("roomTitle").textContent = room.modeName + " — " + room.code;
-    document.getElementById("activeColor").textContent = room.activeColor;
-    document.getElementById("sideBadge").textContent = room.isDark ? "DARK SIDE" : "LIGHT SIDE";
-    document.getElementById("dirBadge").textContent = room.dir === 1 ? "↻ CLOCKWISE" : "↺ COUNTER-CW";
+    document.getElementById("tableTitle").textContent = room.modeName + " • " + room.code;
+    document.getElementById("colorVal").textContent = room.activeColor;
+    document.getElementById("sideVal").textContent = room.isDark ? "DARK SIDE" : "LIGHT SIDE";
 
     const me = room.players.find(p => p.id === session.playerId);
-    document.getElementById("perspectiveLabel").textContent = me ? (me.name + "'s Seat") : "Table View";
+    const myTurn = Boolean(room.started && !room.winner && me && me.isTurn);
+    document.getElementById("turnStatus").textContent = room.winner
+      ? (room.winner + " won")
+      : (myTurn ? "Your Turn" : "Opponent Turn");
     document.getElementById("liarBtn").style.display = room.canChallengeLiar ? "inline-block" : "none";
 
-    const ruleBox = document.getElementById("ruleAsPlayedBox");
-    if (profile.rulesAsPlayed && room.lastEvent?.ruleTriggered) {
-      ruleBox.style.display = "flex";
-      ruleBox.innerHTML = "<span><strong>Rule in Play:</strong> " + room.lastEvent.ruleTriggered + "</span>";
-    } else ruleBox.style.display = "none";
+    const ruleStrip = document.getElementById("ruleStrip");
+    if (room.lastEvent?.ruleTriggered) {
+      ruleStrip.style.display = "flex";
+      ruleStrip.innerHTML = "<span><strong>Rule:</strong> " + room.lastEvent.ruleTriggered + "</span>";
+    } else ruleStrip.style.display = "none";
 
-    const winEl = document.getElementById("winnerBanner");
+    const winBanner = document.getElementById("winBanner");
     if (room.winner) {
-      winEl.style.display = "block";
-      winEl.textContent = "🏆 " + room.winner + " wins the match!";
+      winBanner.style.display = "block";
+      winBanner.textContent = "🏆 " + room.winner + " wins!";
       if (room.lastEvent && room.lastEvent.id !== lastEventId) {
         const won = me && room.winner === me.name;
         profile.gamesPlayed += 1;
@@ -1252,126 +1152,87 @@ const HTML = `<!doctype html>
         profile.history = [{ modeName: room.modeName, winner: room.winner, won }, ...profile.history].slice(0, 20);
         saveProfile();
       }
-    } else winEl.style.display = "none";
+    } else winBanner.style.display = "none";
 
     if (room.lastEvent && room.lastEvent.id !== lastEventId) {
       lastEventId = room.lastEvent.id;
-      showToast(room.lastEvent.text);
-      document.getElementById("helperBubble").innerHTML = "<strong>Pip:</strong> " + room.lastEvent.text;
-      playSound(room.lastEvent.sound || "play");
+      toast(room.lastEvent.text);
+      document.getElementById("pipText").innerHTML = "<strong>Pip:</strong> " + room.lastEvent.text;
+      playTone(room.lastEvent.sound || "play");
     }
 
-    document.getElementById("opponentsRow").innerHTML = orderSeats(room.players, session.playerId).map(p => {
-      const backs = Math.min(Math.max(p.cardCount, 1), 6);
-      const fan = Array.from({ length: backs }).map((_, i) =>
-        '<div class="mini-card" style="transform:rotate(' + ((i - (backs - 1) / 2) * 8) + 'deg)"></div>'
-      ).join("");
-      return '<div class="seat ' + (p.isTurn ? "active" : "") + '">' +
-        '<div style="display:flex;justify-content:space-between;gap:6px"><strong style="font-size:13px">' + p.name + '</strong>' + (p.isBot ? '<span class="pill">BOT</span>' : '') + '</div>' +
-        '<div class="mini-fan">' + fan + '</div>' +
-        '<div style="margin-top:6px;display:flex;gap:4px;justify-content:center;flex-wrap:wrap">' +
-        '<span class="pill">' + p.cardCount + ' cards</span>' +
-        (p.isTurn ? '<span class="pill" style="color:var(--mint);border-color:var(--mint)">TURN</span>' : '') +
-        (p.calledUno ? '<span class="pill" style="color:var(--gold)">UNO!</span>' : '') +
-        '</div></div>';
-    }).join("");
+    document.getElementById("seatsRow").innerHTML = room.players.map(p =>
+      '<div class="seat ' + (p.isTurn ? "active" : "") + '">' +
+      '<strong>' + p.name + '</strong> ' + (p.isBot ? '<span class="pill">BOT</span>' : '') +
+      '<div style="margin-top:6px"><span class="pill">' + p.cardCount + ' cards</span> ' +
+      (p.calledUno ? '<span class="pill" style="color:var(--gold)">UNO!</span>' : '') + '</div></div>'
+    ).join("");
 
-    const topBox = document.getElementById("topCardBox");
-    topBox.innerHTML = "";
-    if (room.topCard) topBox.appendChild(renderCard(room.topCard, false, 0, null, null));
+    const discardSlot = document.getElementById("discardSlot");
+    discardSlot.innerHTML = "";
+    if (room.topCard) discardSlot.appendChild(makeCardEl(room.topCard, false, false, null, null));
 
-    const hand = me?.hand || [];
-    const handBox = document.getElementById("handBox");
-    handBox.innerHTML = "";
-    hand.forEach((c, idx) => {
-      const mid = (hand.length - 1) / 2;
-      const angle = hand.length > 1 ? ((idx - mid) / Math.max(mid, 1)) * 7 : 0;
-      const isHinted = showHint && room.hintCardId === c.id;
-      handBox.appendChild(renderCard(c.face, isHinted, angle, async () => {
-        showHint = false; document.getElementById("hintBanner").style.display = "none";
-        const out = await api("/api/rooms/" + room.code + "/play", {
-          playerId: session.playerId, cardId: c.id, chosenColor: document.getElementById("wildColorPick").value
+    const handRow = document.getElementById("handRow");
+    handRow.innerHTML = "";
+    const playableSet = new Set(room.playableIds || []);
+    (me?.hand || []).forEach((c) => {
+      const canPlayNow = playableSet.has(c.id);
+      handRow.appendChild(makeCardEl(c.face, canPlayNow, true, c.id, async () => {
+        const out = await postJson("/api/rooms/" + room.code + "/play", {
+          playerId: session.playerId, cardId: c.id, chosenColor: document.getElementById("wildPick").value
         });
-        if (!out.ok) { playSound("bonk"); showToast(out.error); }
-        else { flippedCards.delete(c.id); renderRoom(out.room, true); }
-      }, c.id));
+        if (!out.ok) { playTone("bonk"); toast(out.error); }
+        else { flippedIds.delete(c.id); drawTable(out.room, true); }
+      }));
     });
 
-    document.getElementById("logBox").innerHTML = (room.log || []).map(l => '<div class="list-row"><span>' + l + '</span></div>').join("");
+    document.getElementById("logList").innerHTML = (room.log || []).map(x => '<div class="row"><span>' + x + '</span></div>').join("");
   }
 
-  document.getElementById("nicknameInput").onchange = (e) => {
-    profile.nickname = (e.target.value || "").trim() || randomNickname();
-    saveProfile();
-  };
-  document.getElementById("shuffleNickBtn").onclick = () => { profile.nickname = randomNickname(); saveProfile(); playSound("pop"); };
-  document.getElementById("hardResetBtn").onclick = () => {
+  document.getElementById("nickInput").onchange = (e) => { profile.nickname = (e.target.value || "").trim() || randNick(); saveProfile(); };
+  document.getElementById("randNickBtn").onclick = () => { profile.nickname = randNick(); saveProfile(); playTone("pop"); };
+  document.getElementById("resetBtn").onclick = () => {
     try { localStorage.clear(); sessionStorage.clear(); } catch {}
-    const fresh = seedProfile();
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh)); } catch {}
-    const nextUrl = new URL(location.href);
-    nextUrl.searchParams.set("reset", Date.now().toString());
-    location.replace(nextUrl.toString());
+    const fresh = freshProfile();
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(fresh)); } catch {}
+    const next = new URL(location.href);
+    next.searchParams.set("r", Date.now().toString());
+    location.replace(next.toString());
   };
-  document.getElementById("soundToggleBtn").onclick = () => { profile.sound = !profile.sound; saveProfile(); if (profile.sound) playSound("play"); };
-  document.getElementById("rulesAsPlayedToggle").onchange = (e) => { profile.rulesAsPlayed = e.target.checked; saveProfile(); if (latestRoom) renderRoom(latestRoom, true); };
-  document.getElementById("flipAllBtn").onclick = () => { flipAll = !flipAll; flippedCards.clear(); playSound("flip"); if (latestRoom) renderRoom(latestRoom, true); };
-  document.getElementById("quickJoinBtn").onclick = () => joinRoomCode(document.getElementById("quickJoinCode").value);
-  document.getElementById("hubNavBtn").onclick = () => { clearInterval(pollTimer); session = { code: null, playerId: null }; latestRoom = null; document.body.classList.remove("dark-side"); showHub(); refreshBootstrap(); };
-  document.getElementById("leaveBtn").onclick = () => document.getElementById("hubNavBtn").click();
-  document.getElementById("helperAvatar").onclick = () => { factIndex += 1; renderTopBar(); playSound("boing"); };
+  document.getElementById("soundBtn").onclick = () => { profile.sound = !profile.sound; saveProfile(); if (profile.sound) playTone("play"); };
+  document.getElementById("flipHandBtn").onclick = () => { flipHandAll = !flipHandAll; flippedIds.clear(); playTone("flip"); if (latestRoom) drawTable(latestRoom, true); };
+  document.getElementById("joinCodeBtn").onclick = () => joinCode(document.getElementById("joinCodeInput").value);
+  document.getElementById("hubBtn").onclick = () => { clearInterval(pollId); session = { code: null, playerId: null }; latestRoom = null; document.body.classList.remove("dark-side"); document.getElementById("tableView").style.display = "none"; document.getElementById("hubView").style.display = "block"; syncHub(); };
+  document.getElementById("backHubBtn").onclick = () => document.getElementById("hubBtn").click();
+  document.getElementById("pipBtn").onclick = () => { factPos += 1; drawHeaderStats(); playTone("flip"); };
 
-  document.getElementById("hintBtn").onclick = () => {
-    if (!latestRoom) return;
-    const m = MODES.find(x => x.id === latestRoom.modeId);
-    const b = document.getElementById("hintBanner");
-    b.style.display = "flex";
-    if (latestRoom.hintCardId) {
-      showHint = true;
-      b.innerHTML = "<span><strong>💡 Hint:</strong> Playable card highlighted. " + (m?.hint || "") + "</span>";
-      renderRoom(latestRoom, true);
-    } else {
-      showHint = false;
-      b.innerHTML = "<span><strong>💡 Hint:</strong> Click Draw Card. " + (m?.hint || "") + "</span>";
-    }
+  document.getElementById("accountBtn").onclick = () => {
+    document.getElementById("accUser").value = profile.accountUsername || profile.nickname;
+    document.getElementById("accPin").value = "";
+    document.getElementById("accModal").classList.add("open");
   };
-
-  document.getElementById("accountModalBtn").onclick = () => {
-    document.getElementById("accUserInput").value = profile.accountUsername || profile.nickname;
-    document.getElementById("accPinInput").value = "";
-    document.getElementById("accountModal").classList.add("open");
-  };
-  document.getElementById("closeAccountBtn").onclick = () => document.getElementById("accountModal").classList.remove("open");
-  document.getElementById("saveAccountBtn").onclick = async () => {
-    const username = (document.getElementById("accUserInput").value || "").trim();
-    const pin = document.getElementById("accPinInput").value;
+  document.getElementById("closeAccBtn").onclick = () => document.getElementById("accModal").classList.remove("open");
+  document.getElementById("saveAccBtn").onclick = async () => {
+    const username = (document.getElementById("accUser").value || "").trim();
+    const pin = document.getElementById("accPin").value;
     if (!username) return;
-    const out = await api("/api/accounts", { username, pin });
+    const out = await postJson("/api/accounts", { username, pin });
     if (out.ok) {
       profile.accountUsername = out.account.username; profile.nickname = out.account.username; saveProfile();
-      document.getElementById("accountModal").classList.remove("open");
-      showToast("Account ready: " + out.account.username);
-      refreshBootstrap();
-    } else showToast(out.error || "Could not save account");
+      document.getElementById("accModal").classList.remove("open");
+      toast("Account saved: " + out.account.username);
+      syncHub();
+    } else toast(out.error || "Account error");
   };
 
-  document.getElementById("qrBtn").onclick = () => {
-    document.getElementById("modalCode").textContent = session.code;
-    document.getElementById("shareUrl").textContent = location.origin + "/?room=" + session.code;
-    document.getElementById("qrBox").innerHTML = '<span class="pill" style="font-size:16px;padding:10px 16px">' + session.code + '</span>';
-    document.getElementById("qrModal").classList.add("open");
-  };
-  document.getElementById("closeQrBtn").onclick = () => document.getElementById("qrModal").classList.remove("open");
+  document.getElementById("botBtn").onclick = async () => { const o = await postJson("/api/rooms/" + session.code + "/bot", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true); };
+  document.getElementById("dealBtn").onclick = async () => { flipHandAll = false; flippedIds.clear(); const o = await postJson("/api/rooms/" + session.code + "/start", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true); };
+  document.getElementById("drawBtn").onclick = async () => { const o = await postJson("/api/rooms/" + session.code + "/draw", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true); };
+  document.getElementById("unoBtn").onclick = async () => { playTone("star"); const o = await postJson("/api/rooms/" + session.code + "/uno", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true); };
+  document.getElementById("liarBtn").onclick = async () => { const o = await postJson("/api/rooms/" + session.code + "/liar", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true); };
 
-  document.getElementById("addBotBtn").onclick = async () => { const o = await api("/api/rooms/" + session.code + "/bot", { playerId: session.playerId }); if (o.ok) renderRoom(o.room, true); };
-  document.getElementById("startBtn").onclick = async () => { showHint = false; flipAll = false; flippedCards.clear(); const o = await api("/api/rooms/" + session.code + "/start", { playerId: session.playerId }); if (o.ok) renderRoom(o.room, true); };
-  document.getElementById("drawBtn").onclick = async () => { const o = await api("/api/rooms/" + session.code + "/draw", { playerId: session.playerId }); if (!o.ok) { playSound("bonk"); showToast(o.error); } else renderRoom(o.room, true); };
-  document.getElementById("unoBtn").onclick = async () => { playSound("star"); const o = await api("/api/rooms/" + session.code + "/uno", { playerId: session.playerId }); if (o.ok) renderRoom(o.room, true); };
-  document.getElementById("liarBtn").onclick = async () => { const o = await api("/api/rooms/" + session.code + "/liar", { playerId: session.playerId }); if (!o.ok) { playSound("bonk"); showToast(o.error); } else renderRoom(o.room, true); };
-
-  renderTopBar();
-  showHub();
-  refreshBootstrap();
+  drawHeaderStats();
+  syncHub();
 </script>
 </body>
 </html>`;
@@ -1413,8 +1274,7 @@ const server = http.createServer(async (req, res) => {
       appVersion: APP_VERSION,
       modes: MODES,
       facts: UNO_FACTS,
-      leaderboard: getLeaderboard(),
-      openRooms: getOpenRooms()
+      leaderboard: getLeaderboard()
     });
   }
 
@@ -1479,7 +1339,7 @@ const server = http.createServer(async (req, res) => {
       if (action === "uno") {
         if (room.players[pIdx]) {
           room.players[pIdx].calledUno = true;
-          pushEvent(room, `${room.players[pIdx].name} called UNO!`, "glow", "star", "UNO Callout: Marked safe at 1 card.");
+          pushEvent(room, `${room.players[pIdx].name} called UNO!`, "glow", "star", "Marked safe at 1 card.");
         }
         return sendJson(res, 200, { ok: true, room: sanitizeRoomForPlayer(room, playerId) });
       }
