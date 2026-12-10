@@ -1,3 +1,5 @@
+Here is the updated app/server.js (v2.1.0) adding a dedicated Welcome / Landing Index View at the start (#landingView) before entering the game hub (#homeView) or live table (#gameView), complete with your /assets/icon.png and /assets/logo.png branding, a quick Enter Arcade button, a Quick Join by Room Code box, rotating UNO fun facts, and instant navigation back anytime via Welcome.
+Complete app/server.js (v2.1.0)
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -1949,3 +1951,4 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`Sedhai Games UNO (${APP_VERSION}) running on http://0.0.0.0:${PORT}`);
 });
+
