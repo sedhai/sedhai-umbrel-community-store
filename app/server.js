@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v2.0.0";
+const APP_VERSION = "v2.1.0";
 const PORT = Number(process.env.PORT || 3840);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = path.join(__dirname, "assets");
@@ -805,6 +805,32 @@ const HTML = `<!doctype html>
       from { opacity: 0; transform: translateY(10px); }
       to { opacity: 1; transform: translateY(0); }
     }
+
+    /* Welcome Landing Index Hero */
+    .hero-card {
+      text-align: center;
+      padding: 36px 24px;
+      border-radius: 26px;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(251, 191, 36, 0.2), transparent 55%),
+        rgba(21, 31, 50, 0.9);
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.42);
+      animation: fadeUp 0.3s ease both;
+    }
+    .hero-logo {
+      max-height: 86px; width: auto; border-radius: 14px;
+      margin: 0 auto 14px; display: block;
+    }
+    .hero-features {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;
+      margin: 24px 0; text-align: left;
+    }
+    .hero-feat {
+      background: rgba(12, 18, 30, 0.75); border: 1px solid var(--border);
+      border-radius: 16px; padding: 14px;
+    }
+
     input, select, button {
       font: inherit; border-radius: 12px; border: 1px solid var(--border);
       padding: 9px 13px; background: rgba(11, 17, 29, 0.9); color: var(--text);
@@ -988,7 +1014,8 @@ const HTML = `<!doctype html>
       </label>
       <button id="soundToggleBtn" class="secondary" style="padding:7px 11px;font-size:12px">🔊 Sound</button>
       <button id="accountModalBtn" class="secondary" style="padding:7px 11px;font-size:12px">👤 Account</button>
-      <button id="homeNavBtn" class="secondary" style="padding:7px 11px;font-size:12px">🏠 Home</button>
+      <button id="welcomeNavBtn" class="secondary" style="padding:7px 11px;font-size:12px">✨ Welcome</button>
+      <button id="homeNavBtn" class="secondary" style="padding:7px 11px;font-size:12px">🃏 Games</button>
     </div>
   </header>
 
@@ -1004,7 +1031,43 @@ const HTML = `<!doctype html>
       </span>
     </div>
 
-    <div id="homeView">
+    <!-- LANDING / WELCOME INDEX PAGE -->
+    <div id="landingView">
+      <div class="hero-card">
+        <img src="/assets/logo.png" alt="Sedhai Games" class="hero-logo" onerror="this.style.display='none'" />
+        <span class="pill" style="color:var(--gold);margin-bottom:8px">Welcome to Sedhai Games • ${APP_VERSION}</span>
+        <h1 style="margin:8px 0 10px 0;font-size:32px;color:var(--text)">Play UNO Together with Friends & Bots</h1>
+        <p style="margin:0 auto;max-width:620px;font-size:15px;color:var(--muted);line-height:1.55">
+          Flip 3D cards, explore UNO Wonder, UNO Liars, and UNO Flip!, pick up tips from Pip, and track wins on the leaderboard.
+        </p>
+
+        <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:22px">
+          <button id="enterArcadeBtn" class="play-btn" style="padding:12px 22px;font-size:15px">▶ Enter Game Hub</button>
+          <input id="landingJoinCode" placeholder="Enter Room Code" style="width:155px;text-transform:uppercase;font-weight:700;text-align:center" />
+          <button id="landingJoinBtn" class="secondary" style="padding:12px 18px">Join Table</button>
+        </div>
+
+        <div class="hero-features">
+          <div class="hero-feat">
+            <strong style="color:var(--gold)">🃏 3D Flip & Fanned Cards</strong>
+            <p style="margin:6px 0 0 0;font-size:12px;color:var(--muted)">Flip cards in 3D, view rules and fun UNO facts, and play from your seat view.</p>
+          </div>
+          <div class="hero-feat">
+            <strong style="color:var(--mint)">🏆 Stats & Leaderboard</strong>
+            <p style="margin:6px 0 0 0;font-size:12px;color:var(--muted)">Auto-saves local progress in your browser or sync an optional account.</p>
+          </div>
+          <div class="hero-feat">
+            <strong style="color:var(--sky)">🔊 Sounds & Pip Helper</strong>
+            <p style="margin:6px 0 0 0;font-size:12px;color:var(--muted)">Tap Pip anytime for UNO trivia, hints, and playful sound effects.</p>
+          </div>
+        </div>
+
+        <div id="landingFactBox" class="list-row" style="justify-content:center;border:none;color:#bae6fd;font-size:13px"></div>
+      </div>
+    </div>
+
+    <!-- HOME / GAME SELECTOR VIEW -->
+    <div id="homeView" style="display:none">
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
           <div>
@@ -1038,6 +1101,7 @@ const HTML = `<!doctype html>
       </div>
     </div>
 
+    <!-- GAME TABLE VIEW -->
     <div id="gameView" style="display:none">
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1119,7 +1183,7 @@ const HTML = `<!doctype html>
       <img src="/assets/icon.png" alt="Pip" onerror="this.parentNode.textContent='🃏'" />
     </div>
     <div id="helperBubble" class="helper-bubble">
-      <strong>Pip:</strong> Tap <strong>Flip Card</strong> to read rules & UNO facts, or hit <strong>Play</strong>!
+      <strong>Pip:</strong> Welcome! Click <strong>Enter Game Hub</strong> or tap me for a fun UNO fact!
     </div>
   </div>
 
@@ -1214,6 +1278,20 @@ const HTML = `<!doctype html>
   const bigFlippedModes = new Set();
   let factIdx = 0;
   let audioCtx = null;
+
+  function showView(viewId) {
+    document.getElementById("landingView").style.display = viewId === "landing" ? "block" : "none";
+    document.getElementById("homeView").style.display = viewId === "home" ? "block" : "none";
+    document.getElementById("gameView").style.display = viewId === "game" ? "block" : "none";
+  }
+
+  function glyphFor(val) {
+    if (val === "star") return "★";
+    if (val === "bowser") return "♛";
+    if (val === "blooper") return "❖";
+    if (val.includes("wonder") || val.includes("miracle")) return "✦";
+    return "◆";
+  }
 
   function playSound(kind) {
     if (!localProfile.sound) return;
@@ -1409,6 +1487,9 @@ const HTML = `<!doctype html>
     if (!data.ok) return;
     MODES = data.modes;
     FACTS = data.facts || [];
+    if (FACTS.length > 0) {
+      document.getElementById("landingFactBox").textContent = "✨ Did you know? " + FACTS[0];
+    }
     renderBigFlipCards();
     renderLeaderboardAndHistory(data.leaderboard, data.openRooms);
   }
@@ -1512,8 +1593,7 @@ const HTML = `<!doctype html>
     showHintHighlight = false; flipAllCards = false; flippedCardIds.clear();
     lastRenderedVersion = -1;
     document.getElementById("hintBanner").style.display = "none";
-    document.getElementById("homeView").style.display = "none";
-    document.getElementById("gameView").style.display = "block";
+    showView("game");
     renderRoom(room, true);
     clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
@@ -1651,14 +1731,27 @@ const HTML = `<!doctype html>
     if (latestRoom) renderRoom(latestRoom, true);
   };
 
+  document.getElementById("enterArcadeBtn").onclick = () => {
+    playSound("pop");
+    showView("home");
+    refreshHomeMeta();
+  };
+  document.getElementById("landingJoinBtn").onclick = () => joinByCode(document.getElementById("landingJoinCode").value);
   document.getElementById("quickJoinBtn").onclick = () => joinByCode(document.getElementById("quickJoinCode").value);
+
+  document.getElementById("welcomeNavBtn").onclick = () => {
+    clearInterval(pollTimer);
+    session = { code: null, playerId: null }; latestRoom = null;
+    document.body.classList.remove("dark-side");
+    showView("landing");
+    refreshHomeMeta();
+  };
 
   document.getElementById("homeNavBtn").onclick = () => {
     clearInterval(pollTimer);
     session = { code: null, playerId: null }; latestRoom = null;
     document.body.classList.remove("dark-side");
-    document.getElementById("gameView").style.display = "none";
-    document.getElementById("homeView").style.display = "block";
+    showView("home");
     refreshHomeMeta();
   };
   document.getElementById("leaveBtn").onclick = () => document.getElementById("homeNavBtn").click();
@@ -1742,6 +1835,7 @@ const HTML = `<!doctype html>
   };
 
   renderProfileBar();
+  showView("landing");
   refreshHomeMeta();
 </script>
 </body>
