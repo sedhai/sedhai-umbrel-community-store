@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v2.7.0";
+const APP_VERSION = "v2.8.0";
 const PORT = Number(process.env.PORT || 3840);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = path.join(__dirname, "assets");
@@ -11,6 +11,10 @@ const STATE_FILE = path.join(DATA_DIR, "state.json");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(ASSETS_DIR, { recursive: true });
+
+/* ============================================================================
+ * 1. PERSISTENT STATS & ACCOUNTS
+ * ========================================================================== */
 
 function defaultState() {
   return {
@@ -91,6 +95,10 @@ function recordMatchResult(room, winnerName) {
 
   scheduleSaveState();
 }
+
+/* ============================================================================
+ * 2. GAME MODES, FACTS & DECK ENGINE
+ * ========================================================================== */
 
 const UNO_FACTS = [
   "UNO started in 1971 when Merle Robbins played it with his family around their kitchen table.",
@@ -175,8 +183,8 @@ const MODES = [
     fact: "Stack draw penalties and watch out for the 25-card knockout rule.",
     desc: "Heavy draw stacking, +6/+10 wilds, and 25-card knockout.",
     rules: [
-      "Draw penalties stack together in No Mercy.",
-      "Reaching 25 cards knocks a player out of the round."
+      "Draw penalties stack together.",
+      "Reaching 25 cards knocks a player out."
     ],
     hint: "Pass a draw stack along if you hold another draw card."
   }
@@ -658,33 +666,12 @@ function getOpenRooms() {
   return list.slice(0, 15);
 }
 
-function parseBody(req) {
-  return new Promise((resolve) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => {
-      try { resolve(JSON.parse(raw || "{}")); } catch { resolve({}); }
-    });
-  });
-}
+/* ============================================================================
+ * 3. CLIENT HTML BUILDER
+ * ========================================================================== */
 
-function sendJson(res, status, payload) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-  res.end(JSON.stringify(payload));
-}
-
-function serveAssetFile(res, filePath, contentType) {
-  try {
-    if (fs.existsSync(filePath)) {
-      res.writeHead(200, { "Content-Type": contentType, "Cache-Control": "public, max-age=300" });
-      fs.createReadStream(filePath).pipe(res);
-      return true;
-    }
-  } catch {}
-  return false;
-}
-
-const HTML = `<!doctype html>
+function buildClientHtml() {
+  return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -693,7 +680,7 @@ const HTML = `<!doctype html>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <style>
     :root {
-      --surface: rgba(18, 28, 48, 0.9);
+      --surface: rgba(18, 28, 48, 0.92);
       --border: rgba(255, 255, 255, 0.14);
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -719,7 +706,7 @@ const HTML = `<!doctype html>
     }
     header {
       position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px);
-      background: rgba(8, 13, 24, 0.86); border-bottom: 1px solid var(--border);
+      background: rgba(8, 13, 24, 0.88); border-bottom: 1px solid var(--border);
       padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: var(--gold); flex-wrap: wrap; }
@@ -753,7 +740,6 @@ const HTML = `<!doctype html>
     }
     .join-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-    /* 3D Animated Game Flip Cards */
     .cards-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 16px; margin-top: 16px;
@@ -782,7 +768,6 @@ const HTML = `<!doctype html>
     .m-no_mercy { background: linear-gradient(145deg, #7c3aed, #db2777); }
     .mode-img { width: 42px; height: 34px; border-radius: 8px; object-fit: cover; background: rgba(0,0,0,0.25); }
 
-    /* Table & Fanned Hand */
     .table-box {
       margin: 16px 0; padding: 18px 14px; border-radius: 22px;
       background: radial-gradient(ellipse at center, rgba(16,185,129,0.22), rgba(9,18,24,0.95));
@@ -898,7 +883,7 @@ const HTML = `<!doctype html>
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
           <div>
-            <h2 style="margin:0;color:var(--gold)">Choose a Game</h2>
+            <h2 style="margin:0;color:var(--gold)">Welcome to Sedhai Games</h2>
             <div id="factLine" style="font-size:12px;color:#bae6fd;margin-top:4px"></div>
           </div>
           <div class="join-row">
@@ -1032,57 +1017,8 @@ const HTML = `<!doctype html>
   const COLORS = ["red", "yellow", "green", "blue"];
   const VALS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "skip", "reverse", "draw2", "wild"];
 
-  const MODES = [
-    {
-      id: "wonder", name: "UNO Wonder", tag: "Magic Twists", image: "/assets/logo.png",
-      fact: "Wonder cards bring surprise draws and hand swaps every round.",
-      desc: "Wonder Surge draws, Miracle Swaps, and 3D flip cards.",
-      rules: ["Wonder Surge sends +2 cards; Miracle Swap trades hands.", "Tap ↻ on any card to flip in 3D.", "Match color, value, or Wild."],
-      hint: "Use Miracle Swap when your hand is big and a rival has fewer cards."
-    },
-    {
-      id: "liars", name: "UNO Liars", tag: "Bluff & Catch", image: "/assets/icon.png",
-      fact: "Hit LIAR! whenever an opponent rushes a play or looks like they bluffed.",
-      desc: "Play bold moves and call LIAR! to catch opponents.",
-      rules: ["Tap LIAR! after an opponent plays.", "Caught bluffers draw +3 cards; false calls cost +3."],
-      hint: "Watch opponents right after they draw cards."
-    },
-    {
-      id: "flip", name: "UNO Flip!", tag: "Light & Dark", image: "/assets/logo.png",
-      fact: "Switching sides changes active colors and action penalties.",
-      desc: "Toggle between Light Side and Dark Side with bigger penalties.",
-      rules: ["Flip cards switch Light and Dark sides.", "Dark Side adds Pink, Teal, Orange, and Purple."],
-      hint: "Check the active side badge before playing."
-    },
-    {
-      id: "original", name: "Original UNO", tag: "Classic Fun", image: "/assets/icon.png",
-      fact: "Classic UNO is quick to learn and great for groups of any size.",
-      desc: "Classic UNO with Skip, Reverse, +2, Wild, and Wild +4.",
-      rules: ["Match color, value, or play a Wild.", "Tap UNO! when down to 1 card."],
-      hint: "Match the active color first and keep Wild +4 cards in reserve."
-    },
-    {
-      id: "super_mario", name: "Super Mario UNO", tag: "Power-Ups", image: "/assets/icon.png",
-      fact: "Super Star shields block draw penalties while Bowser and Blooper hit rivals.",
-      desc: "Super Star shields, Bowser rival hits, and Blooper splashes.",
-      rules: ["Super Star blocks the next draw penalty.", "Bowser hits rivals (+2); Blooper hits next (+2)."],
-      hint: "Keep a Super Star shield ready when draw stacks grow."
-    },
-    {
-      id: "no_mercy", name: "UNO No Mercy", tag: "Big Stacks", image: "/assets/logo.png",
-      fact: "Stack draw penalties and watch out for the 25-card knockout rule.",
-      desc: "Heavy draw stacking, +6/+10 wilds, and 25-card knockout.",
-      rules: ["Draw penalties stack together.", "Reaching 25 cards knocks a player out."],
-      hint: "Pass a draw stack along if you hold another draw card."
-    }
-  ];
-
-  const FACTS = [
-    "UNO started in 1971 when Merle Robbins played it with his family around their kitchen table.",
-    "Calling UNO! when dropping to one card keeps everyone alert right down to the final play.",
-    "Flip-style decks switch between bright and bold sides so a single card changes the whole mood.",
-    "Stacking draw cards in No Mercy builds tension until someone takes the pile or hits 25 cards."
-  ];
+  const MODES = ${JSON.stringify(MODES)};
+  const FACTS = ${JSON.stringify(UNO_FACTS)};
 
   function randNick() {
     return ADJS[Math.floor(Math.random() * ADJS.length)] +
@@ -1197,55 +1133,59 @@ const HTML = `<!doctype html>
   function renderModeCards() {
     const box = document.getElementById("modeCards");
     if (!box) return;
-    box.innerHTML = "";
-    MODES.forEach((m) => {
-      const isFlipped = flippedModeIds.has(m.id);
-      const wrap = document.createElement("div");
-      wrap.className = "game-flip";
+    try {
+      box.innerHTML = "";
+      MODES.forEach((m) => {
+        const isFlipped = flippedModeIds.has(m.id);
+        const wrap = document.createElement("div");
+        wrap.className = "game-flip";
 
-      const inner = document.createElement("div");
-      inner.className = "game-flip-inner" + (isFlipped ? " flipped" : "");
+        const inner = document.createElement("div");
+        inner.className = "game-flip-inner" + (isFlipped ? " flipped" : "");
 
-      const front = document.createElement("div");
-      front.className = "game-side m-" + m.id;
-      front.innerHTML =
-        '<div><div style="display:flex;justify-content:space-between;align-items:center">' +
-        '<span class="pill">' + m.tag + '</span>' +
-        '<img src="' + m.image + '" alt="' + m.name + '" class="mode-img" onerror="this.style.display=\'none\'" /></div>' +
-        '<h3 style="margin:10px 0 6px 0;font-size:20px">' + m.name + '</h3>' +
-        '<p style="margin:0;font-size:13px;opacity:0.95">' + m.desc + '</p></div>' +
-        '<div style="display:flex;gap:8px"></div>';
+        const front = document.createElement("div");
+        front.className = "game-side m-" + m.id;
+        front.innerHTML =
+          '<div><div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<span class="pill">' + m.tag + '</span>' +
+          '<img src="' + m.image + '" alt="' + m.name + '" class="mode-img" onerror="this.style.display=\'none\'" /></div>' +
+          '<h3 style="margin:10px 0 6px 0;font-size:20px">' + m.name + '</h3>' +
+          '<p style="margin:0;font-size:13px;opacity:0.95">' + m.desc + '</p></div>' +
+          '<div style="display:flex;gap:8px"></div>';
 
-      const fBar = front.lastChild;
-      const fFlip = document.createElement("button");
-      fFlip.type = "button"; fFlip.className = "secondary"; fFlip.textContent = "↻ Rules";
-      fFlip.onclick = (e) => { e.stopPropagation(); flippedModeIds.add(m.id); playTone("flip"); renderModeCards(); };
-      const fPlay = document.createElement("button");
-      fPlay.type = "button"; fPlay.className = "play-btn"; fPlay.textContent = "▶ Play";
-      fPlay.onclick = (e) => { e.stopPropagation(); launchMode(m.id); };
-      fBar.appendChild(fFlip); fBar.appendChild(fPlay);
-      front.onclick = () => { flippedModeIds.add(m.id); playTone("flip"); renderModeCards(); };
+        const fBar = front.lastChild;
+        const fFlip = document.createElement("button");
+        fFlip.type = "button"; fFlip.className = "secondary"; fFlip.textContent = "↻ Rules";
+        fFlip.onclick = (e) => { e.stopPropagation(); flippedModeIds.add(m.id); playTone("flip"); renderModeCards(); };
+        const fPlay = document.createElement("button");
+        fPlay.type = "button"; fPlay.className = "play-btn"; fPlay.textContent = "▶ Play";
+        fPlay.onclick = (e) => { e.stopPropagation(); launchMode(m.id); };
+        fBar.appendChild(fFlip); fBar.appendChild(fPlay);
+        front.onclick = () => { flippedModeIds.add(m.id); playTone("flip"); renderModeCards(); };
 
-      const back = document.createElement("div");
-      back.className = "game-side game-back";
-      back.innerHTML =
-        '<div><strong style="color:var(--gold)">' + m.name + '</strong>' +
-        '<p style="font-size:12px;color:#bae6fd;margin:6px 0">✨ ' + m.fact + '</p>' +
-        '<ul style="margin:6px 0 0 16px;padding:0;font-size:12px;line-height:1.45">' +
-        m.rules.map(r => "<li>" + r + "</li>").join("") + '</ul></div><div style="display:flex;gap:8px"></div>';
+        const back = document.createElement("div");
+        back.className = "game-side game-back";
+        back.innerHTML =
+          '<div><strong style="color:var(--gold)">' + m.name + '</strong>' +
+          '<p style="font-size:12px;color:#bae6fd;margin:6px 0">✨ ' + m.fact + '</p>' +
+          '<ul style="margin:6px 0 0 16px;padding:0;font-size:12px;line-height:1.45">' +
+          m.rules.map(r => "<li>" + r + "</li>").join("") + '</ul></div><div style="display:flex;gap:8px"></div>';
 
-      const bBar = back.lastChild;
-      const bFlip = document.createElement("button");
-      bFlip.type = "button"; bFlip.className = "secondary"; bFlip.textContent = "↺ Card";
-      bFlip.onclick = (e) => { e.stopPropagation(); flippedModeIds.delete(m.id); playTone("flip"); renderModeCards(); };
-      const bPlay = document.createElement("button");
-      bPlay.type = "button"; bPlay.className = "play-btn"; bPlay.textContent = "▶ Play";
-      bPlay.onclick = (e) => { e.stopPropagation(); launchMode(m.id); };
-      bBar.appendChild(bFlip); bBar.appendChild(bPlay);
-      back.onclick = () => { flippedModeIds.delete(m.id); playTone("flip"); renderModeCards(); };
+        const bBar = back.lastChild;
+        const bFlip = document.createElement("button");
+        bFlip.type = "button"; bFlip.className = "secondary"; bFlip.textContent = "↺ Card";
+        bFlip.onclick = (e) => { e.stopPropagation(); flippedModeIds.delete(m.id); playTone("flip"); renderModeCards(); };
+        const bPlay = document.createElement("button");
+        bPlay.type = "button"; bPlay.className = "play-btn"; bPlay.textContent = "▶ Play";
+        bPlay.onclick = (e) => { e.stopPropagation(); launchMode(m.id); };
+        bBar.appendChild(bFlip); bBar.appendChild(bPlay);
+        back.onclick = () => { flippedModeIds.delete(m.id); playTone("flip"); renderModeCards(); };
 
-      inner.appendChild(front); inner.appendChild(back); wrap.appendChild(inner); box.appendChild(wrap);
-    });
+        inner.appendChild(front); inner.appendChild(back); wrap.appendChild(inner); box.appendChild(wrap);
+      });
+    } catch (err) {
+      box.innerHTML = '<div class="pill">Cards ready</div>';
+    }
   }
 
   function renderLists(leaderboard, openRooms) {
@@ -1536,183 +1476,4 @@ const HTML = `<!doctype html>
     document.getElementById("accPin").value = "";
     document.getElementById("accModal").classList.add("open");
   };
-  document.getElementById("closeAccBtn").onclick = () => document.getElementById("accModal").classList.remove("open");
-  document.getElementById("saveAccBtn").onclick = async () => {
-    const username = (document.getElementById("accUser").value || "").trim();
-    const pin = document.getElementById("accPin").value;
-    if (!username) return;
-    const out = await postJson("/api/accounts", { username, pin });
-    if (out.ok) {
-      profile.accountUsername = out.account.username; profile.nickname = out.account.username; saveProfile();
-      document.getElementById("accModal").classList.remove("open");
-      toast("Account saved: " + out.account.username);
-      syncHub();
-    } else toast(out.error || "Account error");
-  };
-
-  document.getElementById("botBtn").onclick = async () => {
-    if (session.code === "LOCAL" && latestRoom) {
-      latestRoom.players.push({ id: "bot" + Date.now(), name: "Bot", isBot: true, cardCount: 7, calledUno: false, isTurn: false });
-      latestRoom.version += 1; drawTable(latestRoom, true); return;
-    }
-    const o = await postJson("/api/rooms/" + session.code + "/bot", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true);
-  };
-  document.getElementById("dealBtn").onclick = async () => {
-    flipHandAll = false; highlightHint = false; flippedIds.clear();
-    if (session.code === "LOCAL" && latestRoom) {
-      openTable(buildLocalFallbackRoom(latestRoom.modeId, profile.nickname)); return;
-    }
-    const o = await postJson("/api/rooms/" + session.code + "/start", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true);
-  };
-  document.getElementById("drawBtn").onclick = async () => {
-    if (session.code === "LOCAL" && latestRoom) {
-      const me = latestRoom.players.find(p => p.id === "me");
-      if (me) { me.hand.push(makeLocalCard()); latestRoom.version += 1; playTone("play"); drawTable(latestRoom, true); }
-      return;
-    }
-    const o = await postJson("/api/rooms/" + session.code + "/draw", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true);
-  };
-  document.getElementById("unoBtn").onclick = async () => {
-    playTone("star");
-    if (session.code === "LOCAL" && latestRoom) {
-      const me = latestRoom.players.find(p => p.id === "me");
-      if (me) { me.calledUno = true; toast("UNO!"); drawTable(latestRoom, true); }
-      return;
-    }
-    const o = await postJson("/api/rooms/" + session.code + "/uno", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true);
-  };
-  document.getElementById("liarBtn").onclick = async () => {
-    const o = await postJson("/api/rooms/" + session.code + "/liar", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true);
-  };
-
-  drawHeaderStats();
-  syncHub();
-</script>
-</body>
-</html>`;
-
-function isHttpsRequest(req) {
-  if (req.socket && req.socket.encrypted) return true;
-  const xfProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
-  if (xfProto === "https") return true;
-  const cfVisitor = String(req.headers["cf-visitor"] || "");
-  if (cfVisitor.includes('"scheme":"https"')) return true;
-  return false;
-}
-
-const server = http.createServer(async (req, res) => {
-  const hostHeader = String(req.headers.host || "localhost");
-  const isLoopback = hostHeader.startsWith("localhost") || hostHeader.startsWith("127.0.0.1");
-
-  if (!isHttpsRequest(req) && !isLoopback && req.url !== "/health") {
-    res.writeHead(301, {
-      Location: `https://${hostHeader}${req.url || "/"}`,
-      "Cache-Control": "no-store"
-    });
-    return res.end();
-  }
-
-  const url = new URL(req.url || "/", `https://${hostHeader}`);
-
-  if (req.method === "GET" && url.pathname === "/assets/icon.png") {
-    if (serveAssetFile(res, path.join(ASSETS_DIR, "icon.png"), "image/png")) return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/assets/logo.png") {
-    if (serveAssetFile(res, path.join(ASSETS_DIR, "logo.png"), "image/png")) return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/api/bootstrap") {
-    return sendJson(res, 200, {
-      ok: true,
-      appVersion: APP_VERSION,
-      modes: MODES,
-      facts: UNO_FACTS,
-      leaderboard: getLeaderboard(),
-      openRooms: getOpenRooms()
-    });
-  }
-
-  if (req.method === "POST" && url.pathname === "/api/accounts") {
-    const body = await parseBody(req);
-    const username = String(body.username || "").trim().slice(0, 18);
-    if (!username) return sendJson(res, 400, { ok: false, error: "Username required." });
-    const key = username.toLowerCase();
-    const pinHash = hashPin(body.pin || "");
-
-    if (!stats.accounts[key]) {
-      stats.accounts[key] = { username, pinHash, wins: 0, losses: 0, gamesPlayed: 0, history: [] };
-      scheduleSaveState();
-    } else if (stats.accounts[key].pinHash && stats.accounts[key].pinHash !== pinHash) {
-      return sendJson(res, 403, { ok: false, error: "Incorrect PIN for this account." });
-    }
-
-    return sendJson(res, 200, { ok: true, account: stats.accounts[key] });
-  }
-
-  if (req.method === "POST" && url.pathname === "/api/rooms/create") {
-    const body = await parseBody(req);
-    const room = createRoom(body.name, body.modeId);
-    const hostPlayer = room.players[0];
-    return sendJson(res, 200, { ok: true, playerId: hostPlayer.id, room: sanitizeRoomForPlayer(room, hostPlayer.id) });
-  }
-
-  if (req.method === "POST" && url.pathname === "/api/rooms/join") {
-    const body = await parseBody(req);
-    const room = rooms.get(String(body.code || "").toUpperCase());
-    if (!room) return sendJson(res, 404, { ok: false, error: "Room not found." });
-    const player = addPlayer(room, body.name, false);
-    return sendJson(res, 200, { ok: true, playerId: player.id, room: sanitizeRoomForPlayer(room, player.id) });
-  }
-
-  const roomMatch = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]+)(?:\/(bot|start|play|draw|uno|liar))?$/);
-  if (roomMatch) {
-    const code = roomMatch[1];
-    const action = roomMatch[2];
-    const room = rooms.get(code);
-    if (!room) return sendJson(res, 404, { ok: false, error: "Room not found." });
-
-    if (req.method === "GET" && !action) {
-      return sendJson(res, 200, { ok: true, room: sanitizeRoomForPlayer(room, url.searchParams.get("playerId")) });
-    }
-
-    if (req.method === "POST") {
-      const body = await parseBody(req);
-      const playerId = body.playerId;
-      const pIdx = room.players.findIndex((p) => p.id === playerId);
-
-      if (action === "bot") { addPlayer(room, null, true); return sendJson(res, 200, { ok: true, room: sanitizeRoomForPlayer(room, playerId) }); }
-      if (action === "start") { startGame(room); return sendJson(res, 200, { ok: true, room: sanitizeRoomForPlayer(room, playerId) }); }
-      if (action === "play") {
-        const r = playCard(room, pIdx, body.cardId, body.chosenColor);
-        return sendJson(res, r.ok ? 200 : 400, r.ok ? { ok: true, room: sanitizeRoomForPlayer(room, playerId) } : r);
-      }
-      if (action === "draw") {
-        const r = drawAction(room, pIdx);
-        return sendJson(res, r.ok ? 200 : 400, r.ok ? { ok: true, room: sanitizeRoomForPlayer(room, playerId) } : r);
-      }
-      if (action === "uno") {
-        if (room.players[pIdx]) {
-          room.players[pIdx].calledUno = true;
-          pushEvent(room, `${room.players[pIdx].name} called UNO!`, "glow", "star", "Marked safe at 1 card.");
-        }
-        return sendJson(res, 200, { ok: true, room: sanitizeRoomForPlayer(room, playerId) });
-      }
-      if (action === "liar") {
-        const r = callLiar(room, pIdx);
-        return sendJson(res, r.ok ? 200 : 400, r.ok ? { ok: true, room: sanitizeRoomForPlayer(room, playerId) } : r);
-      }
-    }
-  }
-
-  res.writeHead(200, {
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
-  });
-  res.end(HTML);
-});
-
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`Sedhai Games UNO (${APP_VERSION}) running on http://0.0.0.0:${PORT}`);
-});
+  document.getElementById("close
