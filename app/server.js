@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v2.4.0";
+const APP_VERSION = "v2.5.0";
 const PORT = Number(process.env.PORT || 3840);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = path.join(__dirname, "assets");
@@ -552,8 +552,7 @@ const HTML = `<!doctype html>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
   <style>
     :root {
-      --bg: #0b1120;
-      --surface: #131c2e;
+      --surface: rgba(18, 28, 48, 0.88);
       --border: rgba(255, 255, 255, 0.14);
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -566,13 +565,20 @@ const HTML = `<!doctype html>
       margin: 0; min-height: 100vh;
       font-family: ui-rounded, system-ui, -apple-system, sans-serif;
       color: var(--text);
-      background: radial-gradient(circle at 20% 8%, rgba(251, 191, 36, 0.14), transparent 42%), #090e1a;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.18), transparent 42%),
+        radial-gradient(circle at 85% 15%, rgba(251, 191, 36, 0.16), transparent 45%),
+        linear-gradient(160deg, #0b1222 0%, #070b14 100%);
       overflow-x: hidden;
     }
-    body.dark-side { background: radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.2), transparent 50%), #0a0612; }
+    body.dark-side {
+      background:
+        radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.24), transparent 52%),
+        linear-gradient(160deg, #130924 0%, #07040d 100%);
+    }
     header {
-      position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px);
-      background: rgba(9, 14, 26, 0.88); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px);
+      background: rgba(8, 13, 24, 0.84); border-bottom: 1px solid var(--border);
       padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; color: var(--gold); }
@@ -583,80 +589,84 @@ const HTML = `<!doctype html>
     }
     .container { max-width: 1160px; margin: 0 auto; padding: 20px; }
     .panel {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 20px;
-      box-shadow: 0 14px 30px rgba(0,0,0,0.35);
+      background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 20px;
+      box-shadow: 0 20px 44px rgba(0,0,0,0.42); backdrop-filter: blur(12px);
+      animation: fadeUp 0.28s ease both;
     }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
     input, select, button {
-      font: inherit; border-radius: 11px; border: 1px solid var(--border);
-      padding: 9px 13px; background: #0c1322; color: var(--text);
+      font: inherit; border-radius: 12px; border: 1px solid var(--border);
+      padding: 9px 13px; background: rgba(10, 16, 28, 0.92); color: var(--text);
+      transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
     }
     button { cursor: pointer; font-weight: 700; font-size: 13px; background: var(--gold); color: #0f172a; border: none; }
-    button:hover { filter: brightness(1.06); }
-    button.play-btn { background: var(--mint); color: #06281e; }
-    button.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+    button:hover { transform: translateY(-2px); filter: brightness(1.07); }
+    button.play-btn { background: linear-gradient(135deg, #34d399, #10b981); color: #05261c; }
+    button.secondary { background: rgba(30, 41, 59, 0.85); color: var(--text); border: 1px solid var(--border); }
     button.warn { background: #f59e0b; color: #111827; }
     button.danger { background: #ef4444; color: #fff; }
 
     .bar {
       display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-      margin-bottom: 18px; padding: 12px 16px; border-radius: 16px;
-      background: #101828; border: 1px solid var(--border);
+      margin-bottom: 18px; padding: 12px 16px; border-radius: 18px;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid var(--border);
     }
 
-    /* Game Flip Cards */
+    /* Animated 3D Game Flip Cards */
     .cards-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
-      gap: 16px; margin-top: 14px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 18px; margin-top: 16px;
     }
-    .game-flip { height: 255px; perspective: 900px; }
+    .game-flip { height: 265px; perspective: 1000px; animation: cardPop 0.32s ease both; }
+    @keyframes cardPop { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    .game-flip:hover .game-flip-inner:not(.flipped) { transform: translateY(-6px) rotateX(2deg); }
     .game-flip-inner {
       position: relative; width: 100%; height: 100%;
-      transform-style: preserve-3d; transition: transform 0.45s ease;
+      transform-style: preserve-3d; transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .game-flip-inner.flipped { transform: rotateY(180deg); }
     .game-side {
       position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-      border-radius: 18px; padding: 16px; border: 2px solid rgba(255,255,255,0.18);
+      border-radius: 20px; padding: 18px; border: 2px solid rgba(255,255,255,0.22);
       display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 16px 32px rgba(0,0,0,0.35);
     }
-    .game-back { transform: rotateY(180deg); background: #182236; overflow-y: auto; }
-    .m-wonder { background: linear-gradient(150deg, #4f46e5, #7c3aed); }
-    .m-liars { background: linear-gradient(150deg, #e11d48, #be123c); }
-    .m-flip { background: linear-gradient(150deg, #0284c7, #2563eb); }
-    .m-original { background: linear-gradient(150deg, #059669, #047857); }
-    .mode-img { width: 42px; height: 34px; border-radius: 8px; object-fit: cover; background: rgba(0,0,0,0.25); }
+    .game-back { transform: rotateY(180deg); background: linear-gradient(160deg, #1b2842, #0f172a); overflow-y: auto; }
+    .m-wonder { background: linear-gradient(145deg, #4f46e5, #9333ea); }
+    .m-liars { background: linear-gradient(145deg, #e11d48, #fb7185); }
+    .m-flip { background: linear-gradient(145deg, #0284c7, #38bdf8); color: #061826; }
+    .m-flip .pill { background: rgba(6,24,38,0.2); color: #061826; border-color: rgba(6,24,38,0.25); }
+    .m-original { background: linear-gradient(145deg, #059669, #34d399); color: #05261c; }
+    .m-original .pill { background: rgba(5,38,28,0.18); color: #05261c; border-color: rgba(5,38,28,0.25); }
+    .mode-img { width: 44px; height: 34px; border-radius: 8px; object-fit: cover; background: rgba(0,0,0,0.25); }
 
     /* Table & Fanned Hand */
     .table-box {
-      margin: 16px 0; padding: 20px 14px; border-radius: 22px;
-      background: radial-gradient(ellipse at center, rgba(16,185,129,0.2), rgba(9,18,24,0.94));
-      border: 1px solid rgba(52,211,153,0.3);
+      margin: 16px 0; padding: 20px 14px; border-radius: 24px;
+      background: radial-gradient(ellipse at center, rgba(16,185,129,0.22), rgba(9,18,24,0.95));
+      border: 1px solid rgba(52,211,153,0.32);
     }
     .seats { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
     .seat {
-      background: #0d1424; border: 1px solid var(--border); border-radius: 14px;
-      padding: 10px 14px; min-width: 140px; text-align: center;
+      background: rgba(13, 20, 36, 0.9); border: 1px solid var(--border); border-radius: 15px;
+      padding: 10px 14px; min-width: 140px; text-align: center; transition: transform 0.2s ease, border-color 0.2s ease;
     }
-    .seat.active { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint); }
+    .seat.active { border-color: var(--mint); transform: translateY(-3px); box-shadow: 0 0 18px rgba(52,211,153,0.28); }
     .center-row { display: flex; justify-content: center; align-items: center; gap: 20px; flex-wrap: wrap; }
 
-    .card-wrap { width: 88px; height: 124px; perspective: 700px; }
-    .card-3d {
-      position: relative; width: 100%; height: 100%;
-      transform-style: preserve-3d; transition: transform 0.35s ease;
-    }
+    .card-wrap { width: 88px; height: 124px; perspective: 750px; transition: transform 0.18s ease; }
+    .card-3d { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
     .card-3d.flipped { transform: rotateY(180deg); }
     .card-face {
       position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-      border-radius: 13px; padding: 8px; display: flex; flex-direction: column; justify-content: space-between;
-      font-weight: 800; border: 2px solid rgba(255,255,255,0.85); cursor: pointer; user-select: none;
+      border-radius: 14px; padding: 8px; display: flex; flex-direction: column; justify-content: space-between;
+      font-weight: 800; border: 2px solid rgba(255,255,255,0.88); cursor: pointer; user-select: none;
     }
-    .card-face.back { transform: rotateY(180deg); }
-    .card-wrap.playable .card-face.front { border-color: var(--mint); box-shadow: 0 0 14px rgba(52,211,153,0.65); }
-    .card-wrap:hover { transform: translateY(-6px); }
+    .card-wrap.playable .card-face.front { border-color: var(--mint); box-shadow: 0 0 16px rgba(52,211,153,0.7); }
+    .card-wrap:hover { transform: translateY(-7px); }
     .mini-flip {
       align-self: flex-start; padding: 2px 6px; font-size: 10px; border-radius: 6px;
-      background: rgba(15,23,42,0.75); color: #fff; border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(15,23,42,0.78); color: #fff; border: 1px solid rgba(255,255,255,0.35);
     }
     .c-red { background: linear-gradient(155deg, #f43f5e, #be123c); color: #fff; }
     .c-yellow { background: linear-gradient(155deg, #fde047, #eab308); color: #111827; }
@@ -676,15 +686,17 @@ const HTML = `<!doctype html>
     .pip-helper {
       position: fixed; left: 16px; bottom: 16px; z-index: 30;
       display: flex; align-items: flex-end; gap: 8px; max-width: 310px;
+      animation: bob 3s ease-in-out infinite;
     }
+    @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
     .pip-btn {
       width: 44px; height: 44px; border-radius: 50%; padding: 0; overflow: hidden;
       border: 2px solid #fff; background: var(--sky); flex-shrink: 0;
     }
     .pip-btn img { width: 100%; height: 100%; object-fit: cover; }
     .pip-msg {
-      background: #10192b; border: 1px solid rgba(56,189,248,0.45);
-      border-radius: 13px; padding: 8px 11px; font-size: 12px; line-height: 1.35;
+      background: rgba(16, 25, 43, 0.94); border: 1px solid rgba(56,189,248,0.45);
+      border-radius: 14px; padding: 8px 11px; font-size: 12px; line-height: 1.35;
     }
 
     .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 16px; }
@@ -695,7 +707,7 @@ const HTML = `<!doctype html>
     }
     .modal {
       position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center;
-      background: rgba(2,6,12,0.72); padding: 16px;
+      background: rgba(2,6,12,0.72); backdrop-filter: blur(5px); padding: 16px;
     }
     .modal.open { display: flex; }
     .modal-box {
@@ -737,7 +749,6 @@ const HTML = `<!doctype html>
       </span>
     </div>
 
-    <!-- GAME HUB -->
     <div id="hubView">
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -765,7 +776,6 @@ const HTML = `<!doctype html>
       </div>
     </div>
 
-    <!-- GAME TABLE -->
     <div id="tableView" style="display:none">
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -856,6 +866,8 @@ const HTML = `<!doctype html>
   const ADJS = ["Sunny", "Turbo", "Cosmic", "Happy", "Zippy", "Clever", "Lucky", "Mighty"];
   const ANIMALS = ["Panda", "Gecko", "Fox", "Otter", "Falcon", "Koala", "Tiger", "Dolphin"];
   const STORE_KEY = "sedhai_uno_" + BUILD_VERSION;
+  const COLORS = ["red", "yellow", "green", "blue"];
+  const VALS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "skip", "reverse", "draw2", "wild"];
 
   const MODES = [
     {
@@ -897,15 +909,7 @@ const HTML = `<!doctype html>
   }
 
   function freshProfile() {
-    return {
-      buildVersion: BUILD_VERSION,
-      nickname: randNick(),
-      accountUsername: "",
-      wins: 0,
-      gamesPlayed: 0,
-      history: [],
-      sound: true
-    };
+    return { buildVersion: BUILD_VERSION, nickname: randNick(), accountUsername: "", wins: 0, gamesPlayed: 0, history: [], sound: true };
   }
 
   function loadProfile() {
@@ -913,9 +917,7 @@ const HTML = `<!doctype html>
       const s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
       if (s.buildVersion !== BUILD_VERSION) return freshProfile();
       return Object.assign(freshProfile(), s);
-    } catch {
-      return freshProfile();
-    }
+    } catch { return freshProfile(); }
   }
 
   let profile = loadProfile();
@@ -934,6 +936,37 @@ const HTML = `<!doctype html>
   const flippedModeIds = new Set();
   let factPos = 0;
   let audioCtx = null;
+
+  function makeLocalCard() {
+    const c = COLORS[Math.floor(Math.random() * COLORS.length)];
+    const v = VALS[Math.floor(Math.random() * VALS.length)];
+    return { id: Math.random().toString(36).slice(2, 10), face: { color: v === "wild" ? "wild" : c, value: v } };
+  }
+
+  function buildLocalFallbackRoom(modeId, nick) {
+    const mode = MODES.find(m => m.id === modeId) || MODES[0];
+    const hand = Array.from({ length: 7 }, makeLocalCard);
+    return {
+      code: "LOCAL",
+      version: 1,
+      modeId: mode.id,
+      modeName: mode.name,
+      started: true,
+      winner: null,
+      dir: 1,
+      isDark: false,
+      activeColor: hand[0].face.color === "wild" ? "red" : hand[0].face.color,
+      topCard: { color: "red", value: "5" },
+      canChallengeLiar: false,
+      playableIds: hand.map(x => x.id),
+      lastEvent: { id: "init", text: "Local table ready — tap any card to play!", ruleTriggered: "Match color, value, or Wild." },
+      log: ["Local table ready — " + mode.name],
+      players: [
+        { id: "me", name: nick, isBot: false, cardCount: hand.length, calledUno: false, isTurn: true, hand },
+        { id: "bot1", name: "Pip Bot", isBot: true, cardCount: 7, calledUno: false, isTurn: false }
+      ]
+    };
+  }
 
   function playTone(type) {
     if (!profile.sound) return;
@@ -1051,11 +1084,17 @@ const HTML = `<!doctype html>
   async function launchMode(modeId) {
     const nick = (document.getElementById("nickInput").value || profile.nickname || randNick()).trim();
     profile.nickname = nick; saveProfile();
-    const created = await postJson("/api/rooms/create", { name: nick, modeId });
-    if (!created.ok) return toast(created.error || "Could not start game");
-    session = { code: created.room.code, playerId: created.playerId };
-    const started = await postJson("/api/rooms/" + created.room.code + "/start", { playerId: created.playerId });
-    openTable(started.ok ? started.room : created.room);
+    try {
+      const created = await postJson("/api/rooms/create", { name: nick, modeId });
+      if (created && created.ok && created.room) {
+        session = { code: created.room.code, playerId: created.playerId };
+        const started = await postJson("/api/rooms/" + created.room.code + "/start", { playerId: created.playerId });
+        openTable(started && started.ok && started.room ? started.room : created.room);
+        return;
+      }
+    } catch {}
+    session = { code: "LOCAL", playerId: "me" };
+    openTable(buildLocalFallbackRoom(modeId, nick));
   }
 
   async function joinCode(code) {
@@ -1063,10 +1102,15 @@ const HTML = `<!doctype html>
     if (!clean) return;
     const nick = (document.getElementById("nickInput").value || profile.nickname || randNick()).trim();
     profile.nickname = nick; saveProfile();
-    const out = await postJson("/api/rooms/join", { name: nick, code: clean });
-    if (!out.ok) return toast(out.error || "Room not found");
-    session = { code: out.room.code, playerId: out.playerId };
-    openTable(out.room);
+    try {
+      const out = await postJson("/api/rooms/join", { name: nick, code: clean });
+      if (out && out.ok && out.room) {
+        session = { code: out.room.code, playerId: out.playerId };
+        openTable(out.room);
+        return;
+      }
+    } catch {}
+    toast("Room not found");
   }
 
   function makeCardEl(f, isPlayable, canFlip, cardId, onClick) {
@@ -1101,20 +1145,43 @@ const HTML = `<!doctype html>
     return wrap;
   }
 
+  function playLocalFallbackCard(cardId) {
+    if (!latestRoom) return;
+    const me = latestRoom.players.find(p => p.id === "me");
+    const bot = latestRoom.players.find(p => p.id === "bot1");
+    if (!me) return;
+    const idx = me.hand.findIndex(c => c.id === cardId);
+    if (idx === -1) return;
+    const [played] = me.hand.splice(idx, 1);
+    latestRoom.topCard = played.face;
+    latestRoom.activeColor = played.face.color === "wild" ? document.getElementById("wildPick").value : played.face.color;
+    if (me.hand.length === 0) {
+      latestRoom.winner = me.name;
+      latestRoom.lastEvent = { id: Date.now().toString(), text: me.name + " wins!", ruleTriggered: "First to 0 cards wins." };
+    } else if (bot && bot.cardCount > 1) {
+      bot.cardCount -= 1;
+      latestRoom.lastEvent = { id: Date.now().toString(), text: me.name + " played " + played.face.value.toUpperCase(), ruleTriggered: "Played " + played.face.value.toUpperCase() };
+    }
+    latestRoom.version += 1;
+    drawTable(latestRoom, true);
+  }
+
   function openTable(room) {
     flipHandAll = false; flippedIds.clear(); lastVersion = -1;
     document.getElementById("hubView").style.display = "none";
     document.getElementById("tableView").style.display = "block";
     drawTable(room, true);
     clearInterval(pollId);
-    pollId = setInterval(async () => {
-      if (!session.code) return;
-      try {
-        const r = await fetch("/api/rooms/" + session.code + "?playerId=" + session.playerId + "&_=" + Date.now());
-        const d = await r.json();
-        if (d.ok && d.room.version !== lastVersion) drawTable(d.room, false);
-      } catch {}
-    }, 1050);
+    if (session.code && session.code !== "LOCAL") {
+      pollId = setInterval(async () => {
+        if (!session.code || session.code === "LOCAL") return;
+        try {
+          const r = await fetch("/api/rooms/" + session.code + "?playerId=" + session.playerId + "&_=" + Date.now());
+          const d = await r.json();
+          if (d.ok && d.room.version !== lastVersion) drawTable(d.room, false);
+        } catch {}
+      }, 1050);
+    }
   }
 
   function drawTable(room, force) {
@@ -1178,11 +1245,20 @@ const HTML = `<!doctype html>
     (me?.hand || []).forEach((c) => {
       const canPlayNow = playableSet.has(c.id);
       handRow.appendChild(makeCardEl(c.face, canPlayNow, true, c.id, async () => {
-        const out = await postJson("/api/rooms/" + room.code + "/play", {
-          playerId: session.playerId, cardId: c.id, chosenColor: document.getElementById("wildPick").value
-        });
-        if (!out.ok) { playTone("bonk"); toast(out.error); }
-        else { flippedIds.delete(c.id); drawTable(out.room, true); }
+        if (session.code === "LOCAL") {
+          playTone("play");
+          playLocalFallbackCard(c.id);
+          return;
+        }
+        try {
+          const out = await postJson("/api/rooms/" + room.code + "/play", {
+            playerId: session.playerId, cardId: c.id, chosenColor: document.getElementById("wildPick").value
+          });
+          if (!out.ok) { playTone("bonk"); toast(out.error); }
+          else { flippedIds.delete(c.id); drawTable(out.room, true); }
+        } catch {
+          playLocalFallbackCard(c.id);
+        }
       }));
     });
 
@@ -1225,11 +1301,40 @@ const HTML = `<!doctype html>
     } else toast(out.error || "Account error");
   };
 
-  document.getElementById("botBtn").onclick = async () => { const o = await postJson("/api/rooms/" + session.code + "/bot", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true); };
-  document.getElementById("dealBtn").onclick = async () => { flipHandAll = false; flippedIds.clear(); const o = await postJson("/api/rooms/" + session.code + "/start", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true); };
-  document.getElementById("drawBtn").onclick = async () => { const o = await postJson("/api/rooms/" + session.code + "/draw", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true); };
-  document.getElementById("unoBtn").onclick = async () => { playTone("star"); const o = await postJson("/api/rooms/" + session.code + "/uno", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true); };
-  document.getElementById("liarBtn").onclick = async () => { const o = await postJson("/api/rooms/" + session.code + "/liar", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true); };
+  document.getElementById("botBtn").onclick = async () => {
+    if (session.code === "LOCAL" && latestRoom) {
+      latestRoom.players.push({ id: "bot" + Date.now(), name: "Bot", isBot: true, cardCount: 7, calledUno: false, isTurn: false });
+      latestRoom.version += 1; drawTable(latestRoom, true); return;
+    }
+    const o = await postJson("/api/rooms/" + session.code + "/bot", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true);
+  };
+  document.getElementById("dealBtn").onclick = async () => {
+    flipHandAll = false; flippedIds.clear();
+    if (session.code === "LOCAL" && latestRoom) {
+      openTable(buildLocalFallbackRoom(latestRoom.modeId, profile.nickname)); return;
+    }
+    const o = await postJson("/api/rooms/" + session.code + "/start", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true);
+  };
+  document.getElementById("drawBtn").onclick = async () => {
+    if (session.code === "LOCAL" && latestRoom) {
+      const me = latestRoom.players.find(p => p.id === "me");
+      if (me) { me.hand.push(makeLocalCard()); latestRoom.version += 1; playTone("play"); drawTable(latestRoom, true); }
+      return;
+    }
+    const o = await postJson("/api/rooms/" + session.code + "/draw", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true);
+  };
+  document.getElementById("unoBtn").onclick = async () => {
+    playTone("star");
+    if (session.code === "LOCAL" && latestRoom) {
+      const me = latestRoom.players.find(p => p.id === "me");
+      if (me) { me.calledUno = true; toast("UNO!"); drawTable(latestRoom, true); }
+      return;
+    }
+    const o = await postJson("/api/rooms/" + session.code + "/uno", { playerId: session.playerId }); if (o.ok) drawTable(o.room, true);
+  };
+  document.getElementById("liarBtn").onclick = async () => {
+    const o = await postJson("/api/rooms/" + session.code + "/liar", { playerId: session.playerId }); if (!o.ok) { playTone("bonk"); toast(o.error); } else drawTable(o.room, true);
+  };
 
   drawHeaderStats();
   syncHub();
