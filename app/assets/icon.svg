@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="BM UNO Card Game Logo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#131e36" />
+      <stop offset="100%" stop-color="#080d18" />
+    </linearGradient>
+    <linearGradient id="cardBackGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ef4444" />
+      <stop offset="100%" stop-color="#b91c1c" />
+    </linearGradient>
+    <linearGradient id="cardFrontGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <linearGradient id="swirlGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#fbbf24" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Square Background -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bgGrad)" stroke="#fbbf24" stroke-opacity="0.35" stroke-width="8" />
+
+  <!-- Subtle Glow -->
+  <circle cx="256" cy="248" r="165" fill="#38bdf8" fill-opacity="0.08" />
+
+  <!-- Left Tilted Card -->
+  <g transform="translate(198 252) rotate(-16)">
+    <rect x="-86" y="-122" width="172" height="244" rx="24" fill="url(#cardBackGrad)" stroke="#ffffff" stroke-width="7" />
+    <ellipse cx="0" cy="0" rx="58" ry="92" transform="rotate(24)" fill="none" stroke="#fde047" stroke-width="7" />
+  </g>
+
+  <!-- Right Tilted Front Card -->
+  <g transform="translate(286 244) rotate(13)">
+    <rect x="-86" y="-122" width="172" height="244" rx="24" fill="url(#cardFrontGrad)" stroke="#ffffff" stroke-width="7" />
+    <ellipse cx="0" cy="0" rx="56" ry="90" transform="rotate(-22)" fill="#0f172a" stroke="#ffffff" stroke-width="5" />
+    <path d="M-28 -36 C-8 -58, 26 -54, 34 -24 C22 -28, 6 -24, -6 -10 Z" fill="#38bdf8" />
+    <path d="M28 36 C8 58, -26 54, -34 24 C-22 28, -6 24, 6 10 Z" fill="#34d399" />
+  </g>
+
+  <!-- BM Crest Pill -->
+  <g transform="translate(256 382)">
+    <rect x="-118" y="-44" width="236" height="88" rx="44" fill="#0b1222" stroke="url(#swirlGrad)" stroke-width="7" />
+    <text x="0" y="15" text-anchor="middle" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="900" letter-spacing="4">BM</text>
+  </g>
+
+  <!-- Top Sparkle Accents -->
+  <path d="M116 112 L123 130 L141 137 L123 144 L116 162 L109 144 L91 137 L109 130 Z" fill="#fbbf24" />
+  <circle cx="404" cy="126" r="10" fill="#34d399" />
+  <circle cx="424" cy="156" r="6" fill="#38bdf8" />
+</svg>
