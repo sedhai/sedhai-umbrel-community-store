@@ -1,0 +1,19 @@
+manifestVersion: 2.0
+id: sedhai-netpulse
+name: Sedhai Pulse Speed & Net Tools
+category: Networking
+version: "1.0.0"
+tagline: Fast.com-style speed test, network diagnostics, local browser history & sedhai.com auto-scanner
+description: >-
+  Run a clean Fast.com-style speed test right from your browser, inspect ping, jitter, loaded latency,
+  and browser/connection info saved locally in your browser, and automatically scan the sedhai.com ecosystem.
+developer: Sedhai
+website: https://sedhai.com
+dependencies: []
+repo: https://github.com/sedhai/sedhai-umbrel-community-store
+support: https://github.com/sedhai/sedhai-umbrel-community-store/issues
+port: 3845
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
