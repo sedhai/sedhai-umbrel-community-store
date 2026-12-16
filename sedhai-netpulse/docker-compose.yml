@@ -1,0 +1,18 @@
+services:
+  web:
+    image: ghcr.io/sedhai/sedhai-netpulse:latest
+    container_name: sedhai-netpulse
+    restart: unless-stopped
+    environment:
+      PORT: "3845"
+      DATA_DIR: "/app/data"
+    ports:
+      - "3845:3845"
+    volumes:
+      - "${APP_DATA_DIR}/data:/app/data"
+      - "${APP_DATA_DIR}/assets:/app/assets"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3845/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
