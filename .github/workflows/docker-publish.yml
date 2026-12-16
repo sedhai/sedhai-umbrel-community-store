@@ -1,21 +1,51 @@
-name: Publish Multi-Arch Docker Image
+name: Build and Publish All Umbrel Apps
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - main
   workflow_dispatch:
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/uno-suite
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  build-and-push:
+  discover-apps:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
+      - name: Discover app folders with a Dockerfile
+        id: find
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const skip = new Set([".git", ".github", "node_modules"]);
+            const apps = fs.readdirSync(".", { withFileTypes: true })
+              .filter((d) => d.isDirectory() && !skip.has(d.name))
+              .map((d) => d.name)
+              .filter((name) => fs.existsSync(path.join(name, "Dockerfile")))
+              .sort()
+              .map((dir) => ({
+                dir,
+                image_name: dir.toLowerCase().replace(/[^a-z0-9._-]/g, "-")
+              }));
+            console.log("Discovered apps:", JSON.stringify(apps));
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + JSON.stringify({ include: apps }) + "\n");
+          '
+
+  build-and-push:
+    needs: discover-apps
+    if: ${{ needs.discover-apps.outputs.matrix != '{"include":[]}' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover-apps.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,15 +59,32 @@ jobs:
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase repository owner
+        id: owner
+        run: |
+          echo "val=${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]' >> "$GITHUB_OUTPUT"
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.owner.outputs.val }}/${{ matrix.image_name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
 
       - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./${{ matrix.dir }}
+          file: ./${{ matrix.dir }}/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image_name }}
