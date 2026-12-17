@@ -2,7 +2,7 @@ manifestVersion: 2.0
 id: sedhai-netpulse
 name: Sedhai Pulse Speed & Net Tools
 category: Networking
-version: "1.0.0"
+version: "1.0.1"
 tagline: Fast.com-style speed test, network diagnostics, local browser history & sedhai.com auto-scanner
 description: >-
   Run a clean Fast.com-style speed test right from your browser, inspect ping, jitter, loaded latency,
