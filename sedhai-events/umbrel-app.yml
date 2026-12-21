@@ -1,0 +1,19 @@
+manifestVersion: 2.0
+id: sedhai-events
+name: Sedhai Events
+category: Lifestyle
+version: "1.0.0"
+tagline: Birthday & event VIP passes, QR invites, online sharing, RSVP tracking & host editor
+description: >-
+  Create and manage birthday and family events with scannable QR VIP passes, shareable invite links,
+  online RSVP & amendment, manual event/guest editing, and optional Google Sheets webhook sync.
+developer: Sedhai
+website: https://sedhai.com
+dependencies: []
+repo: https://github.com/sedhai/sedhai-umbrel-community-store
+support: https://github.com/sedhai/sedhai-umbrel-community-store/issues
+port: 3860
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
