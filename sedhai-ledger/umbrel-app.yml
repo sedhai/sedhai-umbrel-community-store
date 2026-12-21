@@ -1,0 +1,19 @@
+manifestVersion: 2.0
+id: sedhai-ledger
+name: Sedhai Ledger
+category: Utilities
+version: "1.0.0"
+tagline: Simple family notes and multi-store shopping list with sale prices and purchase dates
+description: >-
+  Keep a calm family shopping list grouped by store (including items sold at multiple stores),
+  record sale prices, track when items were last bought, and share quick household notes.
+developer: Sedhai
+website: https://sedhai.com
+dependencies: []
+repo: https://github.com/sedhai/sedhai-umbrel-community-store
+support: https://github.com/sedhai/sedhai-umbrel-community-store/issues
+port: 3855
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
