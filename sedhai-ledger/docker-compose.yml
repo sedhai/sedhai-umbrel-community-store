@@ -1,0 +1,19 @@
+services:
+  web:
+    image: ghcr.io/sedhai/sedhai-ledger:latest
+    container_name: sedhai-ledger
+    restart: unless-stopped
+    environment:
+      PORT: "3855"
+      DATA_DIR: "/app/data"
+      ASSETS_DIR: "/app/assets"
+    ports:
+      - "3855:3855"
+    volumes:
+      - "${APP_DATA_DIR}/data:/app/data"
+      - "${APP_DATA_DIR}/assets:/app/assets"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3855/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
