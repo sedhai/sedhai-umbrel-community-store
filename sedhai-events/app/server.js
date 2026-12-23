@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v2.0.0";
+const APP_VERSION = "v3.0.0";
 const PORT = Number(process.env.PORT || 3860);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "assets");
@@ -17,9 +17,9 @@ fs.mkdirSync(ASSETS_DIR, { recursive: true });
 
 const FALLBACK_SVG = [
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">',
-  '  <rect x="16" y="16" width="480" height="480" rx="112" fill="#141320" stroke="#fbbf24" stroke-width="8"/>',
+  '  <rect x="16" y="16" width="480" height="480" rx="112" fill="#111522" stroke="#fbbf24" stroke-width="8"/>',
   '  <rect x="108" y="128" width="296" height="224" rx="26" fill="#ffffff" stroke="#111827" stroke-width="10"/>',
-  '  <line x1="108" y1="204" x2="404" y2="204" stroke="#e52521" stroke-width="24"/>',
+  '  <line x1="108" y1="204" x2="404" y2="204" stroke="#2563eb" stroke-width="24"/>',
   '  <circle cx="256" cy="284" r="34" fill="#fbbf24" stroke="#111827" stroke-width="8"/>',
   '  <text x="256" y="440" text-anchor="middle" fill="#fde68a" font-size="30" font-weight="900" font-family="sans-serif">EVENTS</text>',
   '</svg>'
@@ -29,6 +29,20 @@ const iconFile = path.join(ASSETS_DIR, "icon.svg");
 try {
   if (!fs.existsSync(iconFile)) fs.writeFileSync(iconFile, FALLBACK_SVG, "utf8");
 } catch {}
+
+function hashPin(pin, salt = crypto.randomBytes(16).toString("hex")) {
+  const derived = crypto.scryptSync(String(pin), salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPin(pin, storedHash) {
+  if (!storedHash || !storedHash.includes(":")) return false;
+  const [salt, expectedHex] = storedHash.split(":");
+  const actual = crypto.scryptSync(String(pin), salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
 
 function slugify(input) {
   const base = String(input || "")
@@ -48,43 +62,100 @@ function randCode(len = 6) {
 }
 
 function defaultDb() {
+  const guestPinHash = hashPin("1234");
+  const hostPinHash = hashPin("9999");
   return {
     brand: {
-      name: "Sedhai Events",
-      tagline: "White-label event pages, QR VIP passes & live RSVPs.",
-      accent: "#e52521",
-      aboutText: "Sedhai Events lets you publish clean, shareable pages for birthdays, celebrations, and gatherings—each with its own VIP codes, printable/digital QR passes, RSVP updates, and optional webhook sync."
+      name: "Event Pass Hub",
+      tagline: "White-label multi-event invites, PIN access & live RSVP management.",
+      accent: "#2563eb",
+      about:
+        "Each event runs as an isolated system with its own host PIN, guest list, QR passes, and RSVP records. Guests sign in once with their PIN to view every event they are invited to."
     },
+    // Guest accounts keyed by normalized handle/email so one guest can belong to many events
+    guestAccounts: [
+      {
+        id: "guest-demo",
+        handle: "alex@example.com",
+        name: "Alex Rivera",
+        phone: "",
+        pinHash: guestPinHash
+      }
+    ],
+    sessions: {},
     events: [
       {
-        slug: "manab-9th-birthday",
-        title: "Manab's 9th Birthday",
-        honoree: "Manab",
-        milestone: "9th Birthday",
-        tagline: "Level 9 VIP celebration — bring your pass & party energy!",
-        dateText: "Wednesday, January 6, 2027",
-        timeText: "2:00 PM – 5:00 PM",
-        venueName: "Venue To Be Announced",
-        venueAddress: "Details updating soon!",
-        contactName: "Bibek Sedhai",
-        contactPhone: "0428880821",
-        accent: "#e52521",
+        id: "ev-1",
+        slug: "summer-garden-gala",
+        title: "Summer Garden Gala",
+        hostLabel: "Hosting Committee",
+        tagline: "Evening courtyard reception & live acoustic set.",
+        dateText: "Saturday, June 19, 2027",
+        timeText: "6:00 PM – 10:00 PM",
+        venueName: "Botanical Courtyard",
+        venueAddress: "14 Parkview Terrace",
+        contactName: "Event Desk",
+        contactPhone: "",
+        accent: "#2563eb",
         listed: true,
         webhookUrl: "",
-        hostCode: "HOST9",
+        hostPinHash: hostPinHash,
         guests: [
           {
-            code: "VIP901",
-            firstName: "Aarav",
-            lastName: "Sharma",
-            parent: "Priya Sharma",
-            phone: "0400111222",
-            email: "",
+            id: "g-101",
+            code: "PASS101",
+            firstName: "Alex",
+            lastName: "Rivera",
+            guestHandle: "alex@example.com",
+            phone: "",
+            email: "alex@example.com",
             status: "Awaiting",
-            attendees: "1",
+            attendees: "2",
             allergies: "None",
             notes: "",
             rsvp: null
+          }
+        ]
+      },
+      {
+        id: "ev-2",
+        slug: "founders-summit-meetup",
+        title: "Founders Summit Meetup",
+        hostLabel: "Community Chapter",
+        tagline: "Lightning talks, demos, and networking.",
+        dateText: "Thursday, August 12, 2027",
+        timeText: "5:30 PM – 8:30 PM",
+        venueName: "Harbor Hall",
+        venueAddress: "88 Wharf Road",
+        contactName: "Operations",
+        contactPhone: "",
+        accent: "#0d9488",
+        listed: true,
+        webhookUrl: "",
+        hostPinHash: hostPinHash,
+        guests: [
+          {
+            id: "g-201",
+            code: "PASS201",
+            firstName: "Alex",
+            lastName: "Rivera",
+            guestHandle: "alex@example.com",
+            phone: "",
+            email: "alex@example.com",
+            status: "Attending",
+            attendees: "1",
+            allergies: "None",
+            notes: "Arriving 15m early",
+            rsvp: {
+              status: "Attending",
+              guestName: "Alex Rivera",
+              phone: "",
+              email: "alex@example.com",
+              attendees: "1",
+              allergies: "None",
+              notes: "Arriving 15m early",
+              updatedAt: new Date().toISOString()
+            }
           }
         ]
       }
@@ -97,10 +168,11 @@ function loadDb() {
     if (fs.existsSync(DB_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
       const base = defaultDb();
-      const events = Array.isArray(parsed.events) && parsed.events.length ? parsed.events : base.events;
       return {
         brand: Object.assign(base.brand, parsed.brand || {}),
-        events
+        guestAccounts: Array.isArray(parsed.guestAccounts) ? parsed.guestAccounts : base.guestAccounts,
+        sessions: parsed.sessions && typeof parsed.sessions === "object" ? parsed.sessions : {},
+        events: Array.isArray(parsed.events) ? parsed.events : base.events
       };
     }
   } catch {}
@@ -119,6 +191,80 @@ function saveDb() {
   }
 }
 
+function findEvent(slug) {
+  const key = String(slug || "").trim().toLowerCase();
+  return db.events.find((e) => e.slug.toLowerCase() === key || e.id.toLowerCase() === key) || null;
+}
+
+function publicEventSummary(ev) {
+  return {
+    id: ev.id,
+    slug: ev.slug,
+    title: ev.title,
+    hostLabel: ev.hostLabel,
+    tagline: ev.tagline,
+    dateText: ev.dateText,
+    timeText: ev.timeText,
+    venueName: ev.venueName,
+    venueAddress: ev.venueAddress,
+    contactName: ev.contactName,
+    contactPhone: ev.contactPhone,
+    accent: ev.accent || "#2563eb",
+    listed: ev.listed !== false,
+    guestCount: (ev.guests || []).length,
+    attendingCount: (ev.guests || []).filter((g) => g.status === "Attending").length
+  };
+}
+
+function getGuestInvitations(handle) {
+  const h = String(handle || "").trim().toLowerCase();
+  if (!h) return [];
+  const results = [];
+  db.events.forEach((ev) => {
+    const matches = (ev.guests || []).filter(
+      (g) => (g.guestHandle && g.guestHandle.toLowerCase() === h) || (g.email && g.email.toLowerCase() === h)
+    );
+    if (matches.length) {
+      results.push({
+        event: publicEventSummary(ev),
+        invites: matches.map((g) => ({
+          id: g.id,
+          code: g.code,
+          firstName: g.firstName,
+          lastName: g.lastName,
+          status: g.status,
+          attendees: g.attendees,
+          allergies: g.allergies,
+          notes: g.notes,
+          rsvp: g.rsvp || null
+        }))
+      });
+    }
+  });
+  return results;
+}
+
+function getSession(req, url) {
+  const token = String(req.headers["x-session-token"] || url.searchParams.get("token") || "").trim();
+  if (!token) return null;
+  const sess = db.sessions[token];
+  if (!sess) return null;
+  sess.lastSeenAt = new Date().toISOString();
+  return { token, ...sess };
+}
+
+function isEventHostAuthorized(req, ev) {
+  if (!ev) return false;
+  const hostPin = String(req.headers["x-event-pin"] || "").trim();
+  if (hostPin && verifyPin(hostPin, ev.hostPinHash)) return true;
+  const token = String(req.headers["x-session-token"] || "").trim();
+  const sess = token ? db.sessions[token] : null;
+  if (sess && sess.role === "host" && Array.isArray(sess.eventIds) && sess.eventIds.includes(ev.id)) {
+    return true;
+  }
+  return false;
+}
+
 async function forwardWebhook(ev, payload) {
   const url = String((ev && ev.webhookUrl) || "").trim();
   if (!url || !/^https?:\/\//i.test(url)) return;
@@ -132,29 +278,13 @@ async function forwardWebhook(ev, payload) {
   } catch {}
 }
 
-function publicEventSummary(ev) {
-  return {
-    slug: ev.slug,
-    title: ev.title,
-    honoree: ev.honoree,
-    milestone: ev.milestone,
-    tagline: ev.tagline,
-    dateText: ev.dateText,
-    timeText: ev.timeText,
-    venueName: ev.venueName,
-    venueAddress: ev.venueAddress,
-    accent: ev.accent || "#e52521",
-    listed: ev.listed !== false
-  };
-}
-
 function parseBody(req) {
   return new Promise((resolve, reject) => {
     let raw = "";
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) { reject(new Error("Too large")); req.destroy(); return; }
+      if (size > MAX_BODY_BYTES) { reject(new Error("Body too large")); req.destroy(); return; }
       raw += chunk.toString("utf8");
     });
     req.on("end", () => { try { resolve(JSON.parse(raw || "{}")); } catch { resolve({}); } });
@@ -187,15 +317,17 @@ function buildClientHtml() {
   const scriptLines = [
     "(function () {",
     "  'use strict';",
+    "  const SESS_KEY = 'sedhai_events_v3_session';",
+    "  let token = '';",
+    "  let sessionInfo = null;",
     "  let brand = {};",
     "  let eventsList = [];",
-    "  let activeView = 'home'; // home | about | create | event",
+    "  let guestInvites = [];",
     "  let currentEvent = null;",
-    "  let hostAuthed = false;",
-    "  let hostCode = '';",
-    "  let guestFamily = [];",
-    "  let savedRsvp = null;",
-    "  let isReturning = false;",
+    "  let currentEventPin = '';",
+    "  let selectedGuestIds = new Set();",
+    "  let activeView = 'home'; // home | my-invites | create | about | event",
+    "  let hostSubTab = 'guests'; // guests | settings | passes",
     "",
     "  const QR_V=[null,{dc:19,ec:7,b:1},{dc:34,ec:10,b:1},{dc:55,ec:15,b:1},{dc:80,ec:20,b:1},{dc:108,ec:26,b:1},{dc:136,ec:18,b:2}];",
     "  const GF_E=new Array(512),GF_L=new Array(256);",
@@ -208,186 +340,259 @@ function buildClientHtml() {
     "  function qrSvg(text,size){const bytes=Array.from(new TextEncoder().encode(String(text||'')));let ver=1;while(ver<=6&&bytes.length+2>QR_V[ver].dc)ver++;if(ver>6){ver=6;bytes.length=QR_V[6].dc-2;}const cfg=QR_V[ver],n=17+ver*4,bits=[];const pb=function(v,l){for(let i=l-1;i>=0;i--)bits.push((v>>i)&1);};pb(4,4);pb(bytes.length,8);bytes.forEach(function(b){pb(b,8);});while(bits.length%8!==0)bits.push(0);const dc=[];for(let i=0;i<bits.length;i+=8){let x=0;for(let j=0;j<8;j++)x=(x<<1)|bits[i+j];dc.push(x);}let pi=0;while(dc.length<cfg.dc){dc.push(pi%2===0?0xec:0x11);pi++;}const fc=dc.concat(rs(dc,cfg.ec));const base=Array.from({length:n},function(){return new Array(n).fill(false);});const resv=Array.from({length:n},function(){return new Array(n).fill(false);});const sm=function(r,c,dk){if(r>=0&&r<n&&c>=0&&c<n){base[r][c]=dk;resv[r][c]=true;}};const pf=function(r0,c0){for(let dr=-1;dr<=7;dr++)for(let dc=-1;dc<=7;dc++){const in7=dr>=0&&dr<=6&&dc>=0&&dc<=6;sm(r0+dr,c0+dc,in7&&(dr===0||dr===6||dc===0||dc===6||(dr>=2&&dr<=4&&dc>=2&&dc<=4)));}};pf(0,0);pf(0,n-7);pf(n-7,0);for(let i=8;i<n-8;i++){if(!resv[6][i])sm(6,i,i%2===0);if(!resv[i][6])sm(i,6,i%2===0);}sm(n-8,8,true);for(let i=0;i<9;i++){resv[8][i]=true;resv[i][8]=true;}for(let i=0;i<8;i++){resv[8][n-1-i]=true;if(i<7)resv[n-1-i][8]=true;}const sb=[];fc.forEach(function(cw){for(let b=7;b>=0;b--)sb.push((cw>>b)&1);});let bp=0,up=true;for(let col=n-1;col>=1;col-=2){if(col===6)col=5;for(let st=0;st<n;st++){const r=up?(n-1-st):st;for(let dx=0;dx<2;dx++){const c=col-dx;if(!resv[r][c]){base[r][c]=bp<sb.length?(sb[bp]===1):false;bp++;}}}up=!up;}let best=null,bs=Infinity;for(let m=0;m<6;m++){const cand=base.map(function(row,r){return row.map(function(v,c){return resv[r][c]?v:(qm(m,r,c)?!v:v);});});qf(cand,n,m);const sc=qsc(cand,n);if(sc<bs){bs=sc;best=cand;}}const q=3,tot=n+q*2;let d='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(best[r][c])d+='M'+(c+q)+' '+(r+q)+'h1v1h-1z';return '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 '+tot+' '+tot+'\" width=\"'+(size||92)+'\" height=\"'+(size||92)+'\" shape-rendering=\"crispEdges\"><rect width=\"'+tot+'\" height=\"'+tot+'\" fill=\"#fff\"/><path d=\"'+d+'\" fill=\"#111\"/></svg>';}",
     "",
     "  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}",
-    "  function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove('show');},2200);}",
+    "  function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove('show');},2400);}",
     "  function eventUrl(slug){return window.location.origin + '/e/' + encodeURIComponent(slug);}",
     "",
-    "  function applyBrand() {",
-    "    document.getElementById('brandName').textContent = brand.name || 'Sedhai Events';",
-    "    document.getElementById('heroTitle').textContent = brand.name || 'Sedhai Events';",
-    "    document.getElementById('heroTagline').textContent = brand.tagline || 'White-label event pages, QR VIP passes & live RSVPs.';",
-    "    document.getElementById('aboutBody').textContent = brand.aboutText || '';",
-    "    document.documentElement.style.setProperty('--accent', brand.accent || '#e52521');",
+    "  async function api(url, method, body, extraHeaders) {",
+    "    const h = Object.assign({ 'Content-Type': 'application/json' }, extraHeaders || {});",
+    "    if (token) h['x-session-token'] = token;",
+    "    if (currentEventPin) h['x-event-pin'] = currentEventPin;",
+    "    const r = await fetch(url, { method: method || 'GET', headers: h, body: body ? JSON.stringify(body) : undefined });",
+    "    return r.json();",
     "  }",
     "",
     "  function setView(v) {",
     "    activeView = v;",
-    "    ['home', 'about', 'create', 'event'].forEach(function (id) {",
+    "    ['home', 'my-invites', 'create', 'about', 'event'].forEach(function (id) {",
     "      document.getElementById('view_' + id).style.display = id === v ? 'block' : 'none';",
     "    });",
     "  }",
     "",
-    "  function renderShowcase(query) {",
+    "  function applyBrand() {",
+    "    document.title = (brand.name || 'Event Pass Hub') + ' (' + document.body.dataset.version + ')';",
+    "    document.getElementById('brandTitle').textContent = brand.name || 'Event Pass Hub';",
+    "    document.getElementById('heroTitle').textContent = brand.name || 'Event Pass Hub';",
+    "    document.getElementById('heroTagline').textContent = brand.tagline || '';",
+    "    document.getElementById('aboutText').textContent = brand.about || '';",
+    "    document.documentElement.style.setProperty('--accent', brand.accent || '#2563eb');",
+    "    const badge = document.getElementById('sessionBadge');",
+    "    if (sessionInfo) {",
+    "      badge.textContent = (sessionInfo.role === 'host' ? 'Host' : 'Guest') + ': ' + sessionInfo.label;",
+    "      badge.style.display = 'inline-flex';",
+    "      document.getElementById('logoutBtn').style.display = 'inline-flex';",
+    "      document.getElementById('openPinBtn').style.display = 'none';",
+    "    } else {",
+    "      badge.style.display = 'none';",
+    "      document.getElementById('logoutBtn').style.display = 'none';",
+    "      document.getElementById('openPinBtn').style.display = 'inline-flex';",
+    "    }",
+    "  }",
+    "",
+    "  function renderHome(query) {",
     "    const q = String(query || '').trim().toLowerCase();",
     "    const grid = document.getElementById('eventsGrid'); grid.innerHTML = '';",
-    "    const matches = eventsList.filter(function (ev) {",
+    "    const list = eventsList.filter(function (ev) {",
     "      if (!q) return true;",
-    "      return [ev.slug, ev.title, ev.honoree, ev.venueName, ev.dateText].join(' ').toLowerCase().indexOf(q) >= 0;",
+    "      return [ev.slug, ev.title, ev.hostLabel, ev.venueName, ev.dateText].join(' ').toLowerCase().indexOf(q) >= 0;",
     "    });",
-    "    if (!matches.length) {",
-    "      grid.innerHTML = '<div class=\"empty\">No matching events. Tap Create Event to launch one.</div>';",
-    "      return;",
-    "    }",
-    "    matches.forEach(function (ev) {",
+    "    if (!list.length) { grid.innerHTML = '<div class=\"empty\">No matching events. Create one to get started.</div>'; return; }",
+    "    list.forEach(function (ev) {",
     "      const card = document.createElement('article'); card.className = 'ev-card';",
-    "      card.innerHTML = '<div class=\"ev-bar\" style=\"background:' + esc(ev.accent || '#e52521') + '\"></div>' +",
+    "      card.innerHTML = '<div class=\"ev-bar\" style=\"background:' + esc(ev.accent || '#2563eb') + '\"></div>' +",
     "        '<div class=\"ev-body\">' +",
     "          '<div class=\"ev-slug\">/e/' + esc(ev.slug) + '</div>' +",
     "          '<h3>' + esc(ev.title) + '</h3>' +",
-    "          '<p>' + esc(ev.tagline || ev.dateText || '') + '</p>' +",
-    "          '<div class=\"ev-meta\">📅 ' + esc(ev.dateText || 'TBA') + ' • 📍 ' + esc(ev.venueName || 'TBA') + '</div>' +",
+    "          '<p>' + esc(ev.tagline || '') + '</p>' +",
+    "          '<div class=\"ev-meta\">📅 ' + esc(ev.dateText || 'TBA') + ' • ' + esc(ev.attendingCount || 0) + '/' + esc(ev.guestCount || 0) + ' attending</div>' +",
     "          '<div class=\"ev-actions\">' +",
-    "            '<button type=\"button\" class=\"open-ev\">Open Page</button>' +",
+    "            '<button type=\"button\" class=\"open-ev\">Open</button>' +",
     "            '<button type=\"button\" class=\"ghost copy-ev\">Share</button>' +",
     "          '</div>' +",
     "        '</div>';",
-    "      card.querySelector('.open-ev').onclick = function () { openEventPage(ev.slug); };",
-    "      card.querySelector('.copy-ev').onclick = function () { navigator.clipboard?.writeText(eventUrl(ev.slug)); toast('Event link copied'); };",
+    "      card.querySelector('.open-ev').onclick = function () { openEvent(ev.slug); };",
+    "      card.querySelector('.copy-ev').onclick = function () { navigator.clipboard?.writeText(eventUrl(ev.slug)); toast('Link copied'); };",
     "      grid.appendChild(card);",
     "    });",
     "  }",
     "",
-    "  async function openEventPage(slug) {",
-    "    const r = await fetch('/api/events/' + encodeURIComponent(slug));",
-    "    const d = await r.json();",
-    "    if (!d || !d.ok) return toast('Event not found');",
-    "    currentEvent = d.event; hostAuthed = false; hostCode = ''; guestFamily = []; savedRsvp = null; isReturning = false;",
-    "    if (window.history.pushState) window.history.pushState({}, '', '/e/' + encodeURIComponent(currentEvent.slug));",
-    "    document.documentElement.style.setProperty('--accent', currentEvent.accent || brand.accent || '#e52521');",
-    "    document.getElementById('evPageTitle').textContent = currentEvent.title;",
-    "    document.getElementById('evPageSlug').textContent = '/e/' + currentEvent.slug;",
-    "    document.getElementById('evPageMeta').textContent = '📅 ' + (currentEvent.dateText || '') + ' • ⏰ ' + (currentEvent.timeText || '') + ' • 📍 ' + (currentEvent.venueName || '');",
-    "    document.getElementById('evQrBox').innerHTML = qrSvg(eventUrl(currentEvent.slug), 112);",
-    "    document.getElementById('evGuestPanel').style.display = 'none';",
-    "    document.getElementById('evHostPanel').style.display = 'none';",
-    "    document.getElementById('evGateCard').style.display = 'block';",
-    "    setView('event');",
-    "  }",
-    "",
-    "  async function verifyEventCode(codeRaw) {",
-    "    if (!currentEvent) return;",
-    "    const code = String(codeRaw || '').trim().toUpperCase();",
-    "    if (code === 'LOGOUT') { hostAuthed = false; guestFamily = []; savedRsvp = null; document.getElementById('evGuestPanel').style.display = 'none'; document.getElementById('evHostPanel').style.display = 'none'; toast('Session reset'); return; }",
-    "    const r = await fetch('/api/events/' + encodeURIComponent(currentEvent.slug) + '/verify?code=' + encodeURIComponent(code));",
-    "    const d = await r.json();",
-    "    if (!d.valid) return toast('Code not found for this event');",
-    "    if (d.isHost) {",
-    "      hostAuthed = true; hostCode = code; currentEvent = d.event;",
-    "      document.getElementById('evGuestPanel').style.display = 'none';",
-    "      document.getElementById('evHostPanel').style.display = 'block';",
-    "      renderHostPanel();",
-    "    } else {",
-    "      guestFamily = d.family || []; savedRsvp = d.rsvp || null; isReturning = Boolean(d.alreadyRsvp);",
-    "      document.getElementById('evHostPanel').style.display = 'none';",
-    "      document.getElementById('evGuestPanel').style.display = 'block';",
-    "      renderGuestPanel();",
+    "  function renderMyInvites() {",
+    "    const box = document.getElementById('myInvitesList'); box.innerHTML = '';",
+    "    if (!sessionInfo || sessionInfo.role !== 'guest') {",
+    "      box.innerHTML = '<div class=\"empty\">Sign in with your Guest PIN to view all events you are invited to.</div>';",
+    "      return;",
     "    }",
-    "  }",
-    "",
-    "  function renderGuestPanel() {",
-    "    const names = guestFamily.map(function (g) { return (g.firstName + ' ' + (g.lastName || '')).trim(); }).join(' & ');",
-    "    const codes = guestFamily.map(function (g) { return g.code; });",
-    "    const st = savedRsvp ? savedRsvp.status : 'Awaiting';",
-    "    document.getElementById('guestPassCard').innerHTML = '<div class=\"pass-top\" style=\"background:' + esc(currentEvent.accent || '#e52521') + '\">VIP PASS • ' + esc(codes.join(' | ')) + '</div>' +",
-    "      '<div class=\"pass-inner\"><h3>' + esc(names) + '</h3><div class=\"muted\">' + esc(currentEvent.title) + ' • Status: <strong>' + esc(st) + '</strong></div>' +",
-    "      '<div class=\"qr-center\">' + qrSvg(eventUrl(currentEvent.slug) + '?code=' + encodeURIComponent(codes[0] || ''), 108) + '</div></div>';",
-    "    document.getElementById('rsvpChild').value = names;",
-    "    if (savedRsvp) {",
-    "      document.getElementById('rsvpStatus').value = savedRsvp.status || 'Attending';",
-    "      document.getElementById('rsvpParent').value = savedRsvp.parentName || '';",
-    "      document.getElementById('rsvpPhone').value = savedRsvp.phone || '';",
-    "      document.getElementById('rsvpAttendees').value = savedRsvp.attendees || '1';",
-    "      document.getElementById('rsvpNotes').value = savedRsvp.notes || '';",
+    "    if (!guestInvites.length) {",
+    "      box.innerHTML = '<div class=\"empty\">No event invitations linked to ' + esc(sessionInfo.label) + ' yet.</div>';",
+    "      return;",
     "    }",
-    "  }",
-    "",
-    "  function renderHostPanel() {",
-    "    ['title','honoree','milestone','tagline','dateText','timeText','venueName','venueAddress','contactName','contactPhone','webhookUrl'].forEach(function (k) {",
-    "      const inp = document.getElementById('edit_' + k); if (inp) inp.value = currentEvent[k] || '';",
+    "    guestInvites.forEach(function (entry) {",
+    "      const ev = entry.event;",
+    "      const card = document.createElement('div'); card.className = 'invite-row';",
+    "      const codes = entry.invites.map(function (i) { return i.code + ' (' + i.status + ')'; }).join(', ');",
+    "      card.innerHTML = '<div><strong>' + esc(ev.title) + '</strong><div class=\"muted\">' + esc(ev.dateText) + ' • ' + esc(ev.venueName) + '</div><div class=\"badge\">' + esc(codes) + '</div></div>';",
+    "      const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Manage RSVP';",
+    "      btn.onclick = function () { openEvent(ev.slug); };",
+    "      card.appendChild(btn);",
+    "      box.appendChild(card);",
     "    });",
-    "    const tbody = document.getElementById('hostGuestRows'); tbody.innerHTML = '';",
+    "  }",
+    "",
+    "  async function openEvent(slug) {",
+    "    const d = await api('/api/events/' + encodeURIComponent(slug));",
+    "    if (!d || !d.ok) return toast('Event not found');",
+    "    currentEvent = d.event; selectedGuestIds.clear();",
+    "    if (window.history.pushState) window.history.pushState({}, '', '/e/' + encodeURIComponent(currentEvent.slug));",
+    "    document.documentElement.style.setProperty('--accent', currentEvent.accent || '#2563eb');",
+    "    document.getElementById('evSlug').textContent = '/e/' + currentEvent.slug;",
+    "    document.getElementById('evTitle').textContent = currentEvent.title;",
+    "    document.getElementById('evMeta').textContent = '📅 ' + (currentEvent.dateText || '') + ' • ⏰ ' + (currentEvent.timeText || '') + ' • 📍 ' + (currentEvent.venueName || '');",
+    "    document.getElementById('evQr').innerHTML = qrSvg(eventUrl(currentEvent.slug), 104);",
+    "    setView('event');",
+    "    await refreshCurrentEventState();",
+    "  }",
+    "",
+    "  async function refreshCurrentEventState() {",
+    "    if (!currentEvent) return;",
+    "    const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug) + '/state');",
+    "    if (!d || !d.ok) return;",
+    "    currentEvent = d.event;",
+    "    const isHost = Boolean(d.isHost);",
+    "    document.getElementById('evHostSection').style.display = isHost ? 'block' : 'none';",
+    "    const myInv = d.myInvites || [];",
+    "    const guestSec = document.getElementById('evGuestSection');",
+    "    if (myInv.length) {",
+    "      guestSec.style.display = 'block';",
+    "      const first = myInv[0];",
+    "      document.getElementById('evGuestPass').innerHTML = '<div class=\"pass-top\" style=\"background:' + esc(currentEvent.accent || '#2563eb') + '\">VIP PASS • ' + esc(myInv.map(function (x) { return x.code; }).join(' | ')) + '</div>' +",
+    "        '<div class=\"pass-inner\"><h3>' + esc((first.firstName + ' ' + (first.lastName || '')).trim()) + '</h3><div class=\"muted\">Status: <strong>' + esc(first.status) + '</strong></div>' +",
+    "        '<div class=\"qr-center\">' + qrSvg(eventUrl(currentEvent.slug) + '?code=' + encodeURIComponent(first.code), 104) + '</div></div>';",
+    "      document.getElementById('rsvpStatus').value = first.status || 'Attending';",
+    "      document.getElementById('rsvpAttendees').value = first.attendees || '1';",
+    "      document.getElementById('rsvpAllergies').value = first.allergies || '';",
+    "      document.getElementById('rsvpNotes').value = first.notes || '';",
+    "    } else {",
+    "      guestSec.style.display = 'none';",
+    "    }",
+    "    if (isHost) renderHostManage();",
+    "  }",
+    "",
+    "  function renderHostManage() {",
+    "    ['guests', 'settings', 'passes'].forEach(function (t) {",
+    "      document.getElementById('hpanel_' + t).style.display = hostSubTab === t ? 'block' : 'none';",
+    "      document.getElementById('htab_' + t).className = 'ghost sm' + (hostSubTab === t ? ' active-tab' : '');",
+    "    });",
+    "    ['title','hostLabel','tagline','dateText','timeText','venueName','venueAddress','contactName','contactPhone','webhookUrl','accent'].forEach(function (k) {",
+    "      const inp = document.getElementById('he_' + k); if (inp) inp.value = currentEvent[k] || '';",
+    "    });",
+    "    const tbody = document.getElementById('hostGuestsBody'); tbody.innerHTML = '';",
     "    (currentEvent.guests || []).forEach(function (g) {",
     "      const tr = document.createElement('tr');",
-    "      tr.innerHTML = '<td>' + esc(g.code) + '</td><td>' + esc(g.firstName + ' ' + (g.lastName || '')) + '</td><td>' + esc(g.status || 'Awaiting') + '</td><td>' + esc(g.attendees || '1') + '</td>';",
+    "      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = selectedGuestIds.has(g.id);",
+    "      cb.onchange = function () { if (cb.checked) selectedGuestIds.add(g.id); else selectedGuestIds.delete(g.id); updateBulkCount(); };",
+    "      const tdChk = document.createElement('td'); tdChk.appendChild(cb); tr.appendChild(tdChk);",
+    "      tr.insertAdjacentHTML('beforeend', '<td><strong>' + esc(g.code) + '</strong></td><td>' + esc(g.firstName + ' ' + (g.lastName || '')) + '</td><td>' + esc(g.guestHandle || g.email || '-') + '</td><td>' + esc(g.status) + '</td><td>' + esc(g.attendees || '1') + '</td>');",
+    "      const tdAct = document.createElement('td'); tdAct.className = 'row-btns';",
+    "      const editB = document.createElement('button'); editB.type = 'button'; editB.className = 'ghost sm'; editB.textContent = 'Edit';",
+    "      editB.onclick = function () { fillGuestModal(g); };",
+    "      const delB = document.createElement('button'); delB.type = 'button'; delB.className = 'danger sm'; delB.textContent = 'Del';",
+    "      delB.onclick = async function () { if (!confirm('Remove ' + g.code + '?')) return; const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug) + '/guests/' + encodeURIComponent(g.id), 'DELETE'); if (d.ok) { currentEvent = d.event; renderHostManage(); } };",
+    "      tdAct.appendChild(editB); tdAct.appendChild(delB); tr.appendChild(tdAct);",
     "      tbody.appendChild(tr);",
     "    });",
+    "    updateBulkCount();",
+    "    document.getElementById('hpanel_passes').innerHTML = '<div class=\"passes-grid\">' + (currentEvent.guests || []).map(function (g) {",
+    "      return '<div class=\"pass-card\"><div class=\"pass-top\" style=\"background:' + esc(currentEvent.accent || '#2563eb') + '\">' + esc(g.code) + ' • ' + esc(g.status) + '</div><div class=\"pass-inner\"><h3>' + esc(g.firstName + ' ' + (g.lastName || '')) + '</h3><div class=\"qr-center\">' + qrSvg(eventUrl(currentEvent.slug) + '?code=' + encodeURIComponent(g.code), 96) + '</div></div></div>';",
+    "    }).join('') + '</div>';",
+    "  }",
+    "",
+    "  function updateBulkCount() { document.getElementById('bulkSelCount').textContent = selectedGuestIds.size + ' selected'; }",
+    "",
+    "  function fillGuestModal(g) {",
+    "    document.getElementById('gm_id').value = g ? g.id : '';",
+    "    document.getElementById('gm_code').value = g ? g.code : '';",
+    "    document.getElementById('gm_first').value = g ? (g.firstName || '') : '';",
+    "    document.getElementById('gm_last').value = g ? (g.lastName || '') : '';",
+    "    document.getElementById('gm_handle').value = g ? (g.guestHandle || g.email || '') : '';",
+    "    document.getElementById('gm_status').value = g ? (g.status || 'Awaiting') : 'Awaiting';",
+    "    document.getElementById('gm_attendees').value = g ? (g.attendees || '1') : '1';",
+    "    document.getElementById('guestModal').classList.add('open');",
+    "  }",
+    "",
+    "  async function bootstrap() {",
+    "    const r = await fetch('/api/bootstrap', { headers: token ? { 'x-session-token': token } : {} });",
+    "    const d = await r.json();",
+    "    if (d && d.ok) {",
+    "      brand = d.brand || {}; eventsList = d.events || [];",
+    "      sessionInfo = d.session || null; guestInvites = d.guestInvites || [];",
+    "      applyBrand(); renderHome(document.getElementById('searchInput').value); renderMyInvites();",
+    "    }",
     "  }",
     "",
     "  document.getElementById('navHome').onclick = function () { if (window.history.pushState) window.history.pushState({}, '', '/'); setView('home'); };",
-    "  document.getElementById('navAbout').onclick = function () { setView('about'); };",
+    "  document.getElementById('navMyInvites').onclick = function () { if (!sessionInfo) { document.getElementById('pinModal').classList.add('open'); return; } setView('my-invites'); renderMyInvites(); };",
     "  document.getElementById('navCreate').onclick = function () { setView('create'); };",
-    "  document.getElementById('searchInput').oninput = function (e) { renderShowcase(e.target.value); };",
-    "  document.getElementById('searchGoBtn').onclick = function () {",
-    "    const q = document.getElementById('searchInput').value.trim().toLowerCase();",
-    "    const exact = eventsList.find(function (ev) { return ev.slug === q; });",
-    "    if (exact) openEventPage(exact.slug); else renderShowcase(q);",
-    "  };",
-    "  document.getElementById('createForm').onsubmit = async function (e) {",
+    "  document.getElementById('navAbout').onclick = function () { setView('about'); };",
+    "  document.getElementById('openPinBtn').onclick = function () { document.getElementById('pinModal').classList.add('open'); };",
+    "  document.getElementById('closePinModal').onclick = function () { document.getElementById('pinModal').classList.remove('open'); };",
+    "  document.getElementById('logoutBtn').onclick = async function () { await api('/api/auth/logout', 'POST'); localStorage.removeItem(SESS_KEY); token = ''; sessionInfo = null; guestInvites = []; currentEventPin = ''; applyBrand(); setView('home'); if (currentEvent) refreshCurrentEventState(); toast('Signed out'); };",
+    "  document.getElementById('searchInput').oninput = function (e) { renderHome(e.target.value); };",
+    "",
+    "  document.getElementById('guestLoginForm').onsubmit = async function (e) {",
     "    e.preventDefault();",
-    "    const payload = {",
-    "      title: document.getElementById('c_title').value.trim(),",
-    "      honoree: document.getElementById('c_honoree').value.trim(),",
-    "      milestone: document.getElementById('c_milestone').value.trim() || 'Birthday',",
-    "      tagline: document.getElementById('c_tagline').value.trim(),",
-    "      dateText: document.getElementById('c_date').value.trim(),",
-    "      timeText: document.getElementById('c_time').value.trim(),",
-    "      venueName: document.getElementById('c_venue').value.trim(),",
-    "      contactName: document.getElementById('c_contact').value.trim(),",
-    "      accent: document.getElementById('c_accent').value || '#e52521',",
-    "      hostCode: document.getElementById('c_hostCode').value.trim().toUpperCase() || undefined",
-    "    };",
-    "    const r = await fetch('/api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });",
-    "    const d = await r.json();",
-    "    if (d && d.ok) { eventsList = d.events; renderShowcase(''); toast('Created! Host code: ' + d.hostCode); openEventPage(d.event.slug); }",
-    "    else toast(d.error || 'Could not create event');",
-    "  };",
-    "  document.getElementById('evVerifyBtn').onclick = function () { verifyEventCode(document.getElementById('evCodeInput').value); };",
-    "  document.getElementById('evShareBtn').onclick = function () { navigator.clipboard?.writeText(eventUrl(currentEvent.slug)); toast('Event page URL copied'); };",
-    "  document.getElementById('rsvpForm').onsubmit = async function (e) {",
-    "    e.preventDefault();",
-    "    const r = await fetch('/api/events/' + encodeURIComponent(currentEvent.slug) + '/rsvp', {",
-    "      method: 'POST', headers: { 'Content-Type': 'application/json' },",
-    "      body: JSON.stringify({ codes: guestFamily.map(function (g) { return g.code; }), status: document.getElementById('rsvpStatus').value, parentName: document.getElementById('rsvpParent').value.trim(), phone: document.getElementById('rsvpPhone').value.trim(), attendees: document.getElementById('rsvpAttendees').value || '1', notes: document.getElementById('rsvpNotes').value.trim() })",
-    "    });",
-    "    const d = await r.json();",
-    "    if (d && d.ok) { savedRsvp = d.rsvp; isReturning = true; renderGuestPanel(); toast('RSVP saved'); }",
-    "  };",
-    "  document.getElementById('editEventForm').onsubmit = async function (e) {",
-    "    e.preventDefault();",
-    "    const patch = {};",
-    "    ['title','honoree','milestone','tagline','dateText','timeText','venueName','venueAddress','contactName','contactPhone','webhookUrl'].forEach(function (k) {",
-    "      patch[k] = document.getElementById('edit_' + k).value.trim();",
-    "    });",
-    "    const r = await fetch('/api/events/' + encodeURIComponent(currentEvent.slug), { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'x-host-code': hostCode }, body: JSON.stringify(patch) });",
-    "    const d = await r.json();",
-    "    if (d && d.ok) { currentEvent = d.event; renderHostPanel(); toast('Event updated'); }",
-    "  };",
-    "  document.getElementById('addGuestForm').onsubmit = async function (e) {",
-    "    e.preventDefault();",
-    "    const r = await fetch('/api/events/' + encodeURIComponent(currentEvent.slug) + '/guests', {",
-    "      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-code': hostCode },",
-    "      body: JSON.stringify({ firstName: document.getElementById('ng_first').value.trim(), lastName: document.getElementById('ng_last').value.trim(), parent: document.getElementById('ng_parent').value.trim(), code: document.getElementById('ng_code').value.trim().toUpperCase() })",
-    "    });",
-    "    const d = await r.json();",
-    "    if (d && d.ok) { currentEvent = d.event; document.getElementById('ng_first').value = ''; document.getElementById('ng_last').value = ''; document.getElementById('ng_parent').value = ''; document.getElementById('ng_code').value = ''; renderHostPanel(); toast('Guest added'); }",
+    "    const d = await api('/api/auth/guest', 'POST', { handle: document.getElementById('gl_handle').value.trim(), pin: document.getElementById('gl_pin').value.trim(), name: document.getElementById('gl_name').value.trim(), register: document.getElementById('gl_register').checked });",
+    "    if (d && d.ok) { token = d.token; localStorage.setItem(SESS_KEY, token); document.getElementById('pinModal').classList.remove('open'); await bootstrap(); setView('my-invites'); if (currentEvent) refreshCurrentEventState(); toast('Signed in'); } else toast(d.error || 'PIN login failed');",
     "  };",
     "",
-    "  (async function boot() {",
-    "    const r = await fetch('/api/events'); const d = await r.json();",
-    "    if (d && d.ok) { brand = d.brand || {}; eventsList = d.events || []; applyBrand(); renderShowcase(''); }",
-    "    const pathMatch = window.location.pathname.match(/^\\/e\\/([a-z0-9-]+)$/i);",
-    "    const qSlug = new URLSearchParams(window.location.search).get('event');",
-    "    const slug = (pathMatch && pathMatch[1]) || qSlug;",
-    "    if (slug) await openEventPage(slug);",
+    "  document.getElementById('hostUnlockForm').onsubmit = async function (e) {",
+    "    e.preventDefault();",
+    "    if (!currentEvent) return;",
+    "    const pin = document.getElementById('eh_pin').value.trim();",
+    "    const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug) + '/host-auth', 'POST', { pin: pin });",
+    "    if (d && d.ok) { currentEventPin = pin; token = d.token || token; if (token) localStorage.setItem(SESS_KEY, token); document.getElementById('pinModal').classList.remove('open'); await bootstrap(); await refreshCurrentEventState(); toast('Host unlocked'); } else toast(d.error || 'Wrong host PIN');",
+    "  };",
+    "",
+    "  document.getElementById('createEventForm').onsubmit = async function (e) {",
+    "    e.preventDefault();",
+    "    const payload = {",
+    "      title: document.getElementById('ce_title').value.trim(),",
+    "      hostLabel: document.getElementById('ce_host').value.trim(),",
+    "      tagline: document.getElementById('ce_tagline').value.trim(),",
+    "      dateText: document.getElementById('ce_date').value.trim(),",
+    "      timeText: document.getElementById('ce_time').value.trim(),",
+    "      venueName: document.getElementById('ce_venue').value.trim(),",
+    "      accent: document.getElementById('ce_accent').value,",
+    "      hostPin: document.getElementById('ce_pin').value.trim()",
+    "    };",
+    "    const d = await api('/api/events', 'POST', payload);",
+    "    if (d && d.ok) { currentEventPin = payload.hostPin; await bootstrap(); toast('Event created'); openEvent(d.event.slug); } else toast(d.error || 'Failed');",
+    "  };",
+    "",
+    "  document.getElementById('evRsvpForm').onsubmit = async function (e) {",
+    "    e.preventDefault();",
+    "    const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug) + '/rsvp', 'POST', { status: document.getElementById('rsvpStatus').value, attendees: document.getElementById('rsvpAttendees').value, allergies: document.getElementById('rsvpAllergies').value, notes: document.getElementById('rsvpNotes').value });",
+    "    if (d && d.ok) { await bootstrap(); await refreshCurrentEventState(); toast('RSVP updated'); } else toast(d.error || 'Sign in with Guest PIN first');",
+    "  };",
+    "",
+    "  ['guests', 'settings', 'passes'].forEach(function (t) { document.getElementById('htab_' + t).onclick = function () { hostSubTab = t; renderHostManage(); }; });",
+    "  document.getElementById('hostEditForm').onsubmit = async function (e) {",
+    "    e.preventDefault();",
+    "    const patch = {};",
+    "    ['title','hostLabel','tagline','dateText','timeText','venueName','venueAddress','contactName','contactPhone','webhookUrl','accent'].forEach(function (k) { patch[k] = document.getElementById('he_' + k).value.trim(); });",
+    "    const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug), 'PATCH', patch);",
+    "    if (d && d.ok) { await bootstrap(); await refreshCurrentEventState(); toast('Event saved'); }",
+    "  };",
+    "  document.getElementById('openAddGuestBtn').onclick = function () { fillGuestModal(null); };",
+    "  document.getElementById('closeGuestModal').onclick = function () { document.getElementById('guestModal').classList.remove('open'); };",
+    "  document.getElementById('guestModalForm').onsubmit = async function (e) {",
+    "    e.preventDefault();",
+    "    const payload = { id: document.getElementById('gm_id').value || undefined, code: document.getElementById('gm_code').value.trim().toUpperCase(), firstName: document.getElementById('gm_first').value.trim(), lastName: document.getElementById('gm_last').value.trim(), guestHandle: document.getElementById('gm_handle').value.trim().toLowerCase(), status: document.getElementById('gm_status').value, attendees: document.getElementById('gm_attendees').value };",
+    "    const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug) + '/guests', 'POST', payload);",
+    "    if (d && d.ok) { currentEvent = d.event; document.getElementById('guestModal').classList.remove('open'); renderHostManage(); toast('Guest saved'); }",
+    "  };",
+    "  document.getElementById('bulkStatusBtn').onclick = async function () {",
+    "    const ids = Array.from(selectedGuestIds); if (!ids.length) return;",
+    "    const d = await api('/api/events/' + encodeURIComponent(currentEvent.slug) + '/guests/bulk', 'POST', { ids: ids, status: document.getElementById('bulkStatusSelect').value });",
+    "    if (d && d.ok) { currentEvent = d.event; selectedGuestIds.clear(); renderHostManage(); toast('Updated selected'); }",
+    "  };",
+    "  document.getElementById('evCopyBtn').onclick = function () { navigator.clipboard?.writeText(eventUrl(currentEvent.slug)); toast('Event link copied'); };",
+    "  document.getElementById('evPrintBtn').onclick = function () { window.print(); };",
+    "",
+    "  (async function init() {",
+    "    token = localStorage.getItem(SESS_KEY) || '';",
+    "    await bootstrap();",
+    "    const m = window.location.pathname.match(/^\\/e\\/([a-z0-9-]+)$/i);",
+    "    const q = new URLSearchParams(window.location.search).get('event');",
+    "    if ((m && m[1]) || q) await openEvent((m && m[1]) || q);",
     "  })();",
     "})();"
   ].join("\n");
@@ -397,177 +602,248 @@ function buildClientHtml() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Sedhai Events (${APP_VERSION})</title>
+  <title>Event Pass Hub (${APP_VERSION})</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <style>
-    :root { --bg:#0d1018; --surface:#151a26; --surface2:#1e2536; --border:rgba(255,255,255,0.12); --text:#f8fafc; --muted:#94a3b8; --accent:#e52521; --gold:#fbbf24; --mint:#22c55e; }
+    :root { --bg:#0c1019; --surface:#141a28; --surface2:#1d2538; --border:rgba(255,255,255,0.12); --text:#f8fafc; --muted:#94a3b8; --accent:#2563eb; --gold:#fbbf24; --mint:#22c55e; --danger:#dc2626; }
     * { box-sizing:border-box; }
-    body { margin:0; min-height:100vh; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
-    header { position:sticky; top:0; z-index:10; backdrop-filter:blur(12px); background:rgba(13,16,24,0.9); border-bottom:1px solid var(--border); padding:13px 20px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
-    .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:18px; }
-    .brand img { width:32px; height:32px; border-radius:8px; }
-    .nav { display:flex; gap:8px; flex-wrap:wrap; }
-    .wrap { max-width:1040px; margin:0 auto; padding:26px 16px 64px; }
-    .hero { text-align:center; padding:34px 18px; background:var(--surface); border:1px solid var(--border); border-radius:24px; margin-bottom:20px; }
-    .hero h1 { margin:0; font-size:clamp(30px,5vw,48px); letter-spacing:-0.02em; }
-    .hero p { color:var(--muted); max-width:560px; margin:10px auto 20px; font-size:15px; line-height:1.5; }
-    .search-row { display:flex; gap:8px; max-width:520px; margin:0 auto; }
-    input, select, textarea, button { font:inherit; border-radius:12px; border:1px solid var(--border); background:#0c0f17; color:var(--text); padding:10px 13px; font-size:13.5px; }
+    body[data-version] { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    header { position:sticky; top:0; z-index:10; backdrop-filter:blur(12px); background:rgba(12,16,25,0.92); border-bottom:1px solid var(--border); padding:12px 18px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; }
+    .brand img { width:30px; height:30px; border-radius:8px; }
+    .nav, .auth-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .wrap { max-width:1080px; margin:0 auto; padding:22px 16px 64px; }
+    .hero { text-align:center; background:var(--surface); border:1px solid var(--border); border-radius:22px; padding:30px 18px; margin-bottom:18px; }
+    .hero h1 { margin:0; font-size:clamp(28px,4.5vw,44px); }
+    .hero p { color:var(--muted); max-width:580px; margin:8px auto 16px; }
+    input, select, textarea, button { font:inherit; border-radius:11px; border:1px solid var(--border); background:#0b0f18; color:var(--text); padding:9px 12px; font-size:13px; }
     button { cursor:pointer; font-weight:800; background:var(--accent); color:#fff; border:none; }
     button.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
     button.green { background:var(--mint); color:#052e16; }
+    button.danger { background:var(--danger); color:#fff; }
+    button.sm { padding:5px 10px; font-size:12px; }
+    button.active-tab { border-color:var(--gold); color:var(--gold); }
     .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; }
-    .ev-card { background:var(--surface); border:1px solid var(--border); border-radius:20px; overflow:hidden; display:flex; flex-direction:column; }
-    .ev-bar { height:8px; }
-    .ev-body { padding:16px; display:flex; flex-direction:column; gap:8px; flex:1; }
+    .ev-card { background:var(--surface); border:1px solid var(--border); border-radius:18px; overflow:hidden; display:flex; flex-direction:column; }
+    .ev-bar { height:7px; }
+    .ev-body { padding:15px; display:flex; flex-direction:column; gap:7px; flex:1; }
     .ev-slug { font-size:11.5px; color:var(--gold); font-weight:700; }
-    .ev-body h3 { margin:0; font-size:19px; }
+    .ev-body h3 { margin:0; font-size:18px; }
     .ev-body p { margin:0; color:var(--muted); font-size:13px; flex:1; }
     .ev-meta { font-size:12px; color:#cbd5e1; }
     .ev-actions { display:flex; gap:8px; margin-top:6px; }
-    .panel { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:20px; margin-bottom:16px; }
-    .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+    .panel { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:18px; margin-bottom:16px; }
+    .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; }
+    .invite-row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--border); }
+    .badge { display:inline-block; margin-top:4px; font-size:11.5px; color:var(--gold); font-weight:700; }
     .ev-head { display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; }
-    .qr-box { background:#fff; padding:8px; border-radius:12px; }
-    .pass-card { max-width:460px; margin:0 auto 16px; background:#fff; color:#111; border-radius:18px; overflow:hidden; border:3px solid #111; text-align:center; }
-    .pass-top { color:#fff; padding:10px; font-weight:900; letter-spacing:0.08em; }
-    .pass-inner { padding:18px; }
-    .pass-inner h3 { margin:0 0 4px; font-size:24px; }
-    .qr-center { display:flex; justify-content:center; margin-top:12px; }
-    table { width:100%; border-collapse:collapse; background:#fff; color:#111; border-radius:12px; overflow:hidden; font-size:12.5px; margin-top:12px; }
-    th, td { padding:9px 10px; border-bottom:1px solid #e2e8f0; text-align:left; }
+    .qr-box, .qr-center { display:flex; justify-content:center; background:#fff; padding:6px; border-radius:10px; width:fit-content; }
+    .qr-center { margin:10px auto 0; }
+    .pass-card { max-width:420px; margin:0 auto 14px; background:#fff; color:#111; border-radius:16px; overflow:hidden; border:3px solid #111; text-align:center; }
+    .pass-top { color:#fff; padding:9px; font-weight:900; font-size:12.5px; }
+    .pass-inner { padding:16px; }
+    .pass-inner h3 { margin:0 0 4px; font-size:22px; }
+    .bulk-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+    .passes-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+    table { width:100%; border-collapse:collapse; background:#fff; color:#111; border-radius:12px; overflow:hidden; font-size:12px; margin-top:8px; }
+    th, td { padding:8px 9px; border-bottom:1px solid #e2e8f0; text-align:left; }
+    .row-btns { display:flex; gap:5px; }
+    .pill { padding:4px 10px; border-radius:999px; background:var(--surface2); border:1px solid var(--border); font-size:12px; font-weight:700; color:var(--gold); }
     .muted, .empty { color:var(--muted); font-size:13px; }
+    .modal { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,0.82); z-index:50; padding:16px; }
+    .modal.open { display:flex; }
+    .modal-box { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:20px; width:100%; max-width:460px; }
     .toast { position:fixed; right:16px; bottom:16px; background:var(--surface2); border:1px solid var(--gold); border-radius:12px; padding:10px 14px; font-weight:700; opacity:0; transition:opacity 0.2s; pointer-events:none; }
     .toast.show { opacity:1; }
+    @media print { header, .no-print, .toast { display:none !important; } body { background:#fff; } }
   </style>
 </head>
-<body>
+<body data-version="${APP_VERSION}">
   <header>
     <div class="brand">
-      <img src="/assets/icon.svg" alt="Events Logo" />
-      <span id="brandName">Sedhai Events</span>
+      <img src="/assets/icon.svg" alt="Events" />
+      <span id="brandTitle">Event Pass Hub</span>
     </div>
     <nav class="nav">
-      <button id="navHome" type="button" class="ghost">Events</button>
-      <button id="navAbout" type="button" class="ghost">About</button>
-      <button id="navCreate" type="button">Create Event</button>
+      <button id="navHome" type="button" class="ghost sm">Events</button>
+      <button id="navMyInvites" type="button" class="ghost sm">My Invites</button>
+      <button id="navCreate" type="button" class="sm">Create Event</button>
+      <button id="navAbout" type="button" class="ghost sm">About</button>
     </nav>
+    <div class="auth-bar">
+      <span id="sessionBadge" class="pill" style="display:none"></span>
+      <button id="openPinBtn" type="button" class="ghost sm">PIN Sign In</button>
+      <button id="logoutBtn" type="button" class="ghost sm" style="display:none">Sign Out</button>
+    </div>
   </header>
 
   <main class="wrap">
     <section id="view_home">
       <div class="hero">
-        <h1 id="heroTitle">Sedhai Events</h1>
-        <p id="heroTagline">White-label event pages, QR VIP passes &amp; live RSVPs.</p>
-        <div class="search-row">
-          <input id="searchInput" placeholder="Search events or slug (e.g. manab-9th-birthday)..." style="flex:1" />
-          <button id="searchGoBtn" type="button">Find</button>
-        </div>
+        <h1 id="heroTitle">Event Pass Hub</h1>
+        <p id="heroTagline"></p>
+        <input id="searchInput" placeholder="Search events, venues, dates, or slugs…" style="max-width:480px;width:100%" />
       </div>
       <div id="eventsGrid" class="grid"></div>
     </section>
 
-    <section id="view_about" class="panel" style="display:none">
-      <h2 style="margin:0 0 8px">About</h2>
-      <p id="aboutBody" style="color:var(--muted);line-height:1.6;margin:0"></p>
+    <section id="view_my-invites" class="panel" style="display:none">
+      <h2 style="margin:0 0 8px">My Invited Events</h2>
+      <div id="myInvitesList"></div>
     </section>
 
     <section id="view_create" class="panel" style="display:none">
-      <h2 style="margin:0 0 12px">Create Event Page</h2>
-      <form id="createForm" style="display:grid;gap:10px">
+      <h2 style="margin:0 0 12px">Create New Event System</h2>
+      <form id="createEventForm" style="display:grid;gap:10px">
         <div class="form-grid">
-          <input id="c_title" required placeholder="Event Title (e.g. Maya's 7th Birthday)" />
-          <input id="c_honoree" required placeholder="Honoree Name" />
-          <input id="c_milestone" placeholder="Milestone (e.g. 7th Birthday)" />
-          <input id="c_date" placeholder="Date (e.g. Saturday, May 15, 2027)" />
-          <input id="c_time" placeholder="Time (e.g. 1:00 PM – 4:00 PM)" />
-          <input id="c_venue" placeholder="Venue Name" />
-          <input id="c_contact" placeholder="RSVP Contact" />
-          <input id="c_hostCode" placeholder="Host Code (optional)" />
+          <input id="ce_title" required placeholder="Event Title *" />
+          <input id="ce_host" placeholder="Host / Organizer Label" />
+          <input id="ce_date" placeholder="Date (e.g. Oct 10, 2027)" />
+          <input id="ce_time" placeholder="Time" />
+          <input id="ce_venue" placeholder="Venue Name" />
+          <input id="ce_pin" type="password" inputmode="numeric" required placeholder="Host PIN (4–8 digits) *" minlength="4" maxlength="8" />
         </div>
-        <input id="c_tagline" placeholder="Short invite tagline" />
-        <div style="display:flex;align-items:center;gap:10px">
-          <label class="muted">Accent Color</label>
-          <input id="c_accent" type="color" value="#e52521" style="width:64px;padding:3px" />
-          <button type="submit" class="green" style="margin-left:auto">Publish Event Page</button>
+        <input id="ce_tagline" placeholder="Short description" />
+        <div style="display:flex;gap:10px;align-items:center">
+          <label class="muted">Accent</label>
+          <input id="ce_accent" type="color" value="#2563eb" style="width:60px;padding:3px" />
+          <button type="submit" class="green" style="margin-left:auto">Create Event</button>
         </div>
       </form>
+    </section>
+
+    <section id="view_about" class="panel" style="display:none">
+      <h2 style="margin:0 0 8px">About</h2>
+      <p id="aboutText" class="muted" style="line-height:1.6;margin:0"></p>
     </section>
 
     <section id="view_event" style="display:none">
       <div class="panel ev-head">
         <div>
-          <div id="evPageSlug" class="ev-slug"></div>
-          <h2 id="evPageTitle" style="margin:2px 0 4px"></h2>
-          <div id="evPageMeta" class="muted"></div>
+          <div id="evSlug" class="ev-slug"></div>
+          <h2 id="evTitle" style="margin:2px 0 4px"></h2>
+          <div id="evMeta" class="muted"></div>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <div id="evQrBox" class="qr-box"></div>
-          <button id="evShareBtn" type="button" class="ghost">Copy Page Link</button>
-        </div>
-      </div>
-
-      <div id="evGateCard" class="panel" style="max-width:480px;margin:0 auto 16px">
-        <h3 style="margin:0 0 8px">VIP or Host Code</h3>
-        <div style="display:flex;gap:8px">
-          <input id="evCodeInput" placeholder="VIP901 or HOST9" style="flex:1;text-transform:uppercase;font-weight:800" />
-          <button id="evVerifyBtn" type="button">Unlock</button>
+        <div class="no-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div id="evQr" class="qr-box"></div>
+          <button id="evCopyBtn" type="button" class="ghost sm">Copy Link</button>
+          <button id="evPrintBtn" type="button" class="ghost sm">Print</button>
         </div>
       </div>
 
-      <div id="evGuestPanel" style="display:none">
-        <div id="guestPassCard" class="pass-card"></div>
-        <form id="rsvpForm" class="panel" style="max-width:520px;margin:0 auto;display:grid;gap:10px">
+      <div id="evGuestSection" style="display:none">
+        <div id="evGuestPass" class="pass-card"></div>
+        <form id="evRsvpForm" class="panel no-print" style="max-width:540px;margin:0 auto 16px;display:grid;gap:10px">
           <div class="form-grid">
-            <input id="rsvpChild" readonly />
             <select id="rsvpStatus">
               <option value="Attending">Attending</option>
               <option value="Maybe">Maybe</option>
               <option value="Declined">Declined</option>
             </select>
-            <input id="rsvpParent" required placeholder="Parent Name *" />
-            <input id="rsvpPhone" required placeholder="Phone *" />
-            <input id="rsvpAttendees" type="number" min="1" max="12" value="1" />
+            <input id="rsvpAttendees" type="number" min="1" max="20" value="1" placeholder="Guests" />
+            <input id="rsvpAllergies" placeholder="Dietary / Allergies" />
           </div>
-          <input id="rsvpNotes" placeholder="Notes / Allergies" />
+          <input id="rsvpNotes" placeholder="Notes for host" />
           <button type="submit" class="green">Save RSVP</button>
         </form>
       </div>
 
-      <div id="evHostPanel" class="panel" style="display:none">
-        <h3 style="margin:0 0 10px">Host Controls</h3>
-        <form id="editEventForm" style="display:grid;gap:10px">
-          <div class="form-grid">
-            <input id="edit_title" placeholder="Title" />
-            <input id="edit_honoree" placeholder="Honoree" />
-            <input id="edit_milestone" placeholder="Milestone" />
-            <input id="edit_dateText" placeholder="Date" />
-            <input id="edit_timeText" placeholder="Time" />
-            <input id="edit_venueName" placeholder="Venue" />
-            <input id="edit_venueAddress" placeholder="Address" />
-            <input id="edit_contactName" placeholder="Contact Name" />
-            <input id="edit_contactPhone" placeholder="Contact Phone" />
-            <input id="edit_webhookUrl" placeholder="Webhook URL" />
+      <div id="evHostSection" class="panel no-print" style="display:none">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button id="htab_guests" type="button" class="ghost sm active-tab">Guests</button>
+          <button id="htab_settings" type="button" class="ghost sm">Event Settings</button>
+          <button id="htab_passes" type="button" class="ghost sm">QR Passes</button>
+        </div>
+
+        <div id="hpanel_guests">
+          <div class="bulk-bar">
+            <button id="openAddGuestBtn" type="button" class="green sm">+ Add Guest</button>
+            <span id="bulkSelCount" class="pill">0 selected</span>
+            <select id="bulkStatusSelect">
+              <option value="Attending">Set Attending</option>
+              <option value="Maybe">Set Maybe</option>
+              <option value="Declined">Set Declined</option>
+              <option value="Awaiting">Set Awaiting</option>
+            </select>
+            <button id="bulkStatusBtn" type="button" class="sm">Apply</button>
           </div>
-          <input id="edit_tagline" placeholder="Tagline" />
-          <button type="submit" class="green">Update Event</button>
-        </form>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th></th><th>Code</th><th>Name</th><th>Account</th><th>Status</th><th>Total</th><th>Actions</th></tr></thead>
+              <tbody id="hostGuestsBody"></tbody>
+            </table>
+          </div>
+        </div>
 
-        <form id="addGuestForm" class="form-grid" style="margin-top:14px">
-          <input id="ng_first" required placeholder="Guest First Name *" />
-          <input id="ng_last" placeholder="Last Name" />
-          <input id="ng_parent" placeholder="Parent Name" />
-          <input id="ng_code" placeholder="Code (auto if blank)" />
-          <button type="submit">+ Add Guest</button>
-        </form>
+        <div id="hpanel_settings" style="display:none">
+          <form id="hostEditForm" style="display:grid;gap:10px">
+            <div class="form-grid">
+              <input id="he_title" placeholder="Title" />
+              <input id="he_hostLabel" placeholder="Host Label" />
+              <input id="he_dateText" placeholder="Date" />
+              <input id="he_timeText" placeholder="Time" />
+              <input id="he_venueName" placeholder="Venue" />
+              <input id="he_venueAddress" placeholder="Address" />
+              <input id="he_contactName" placeholder="Contact" />
+              <input id="he_contactPhone" placeholder="Phone" />
+              <input id="he_webhookUrl" placeholder="Webhook URL" />
+              <input id="he_accent" type="color" style="width:70px;padding:3px" />
+            </div>
+            <input id="he_tagline" placeholder="Tagline" />
+            <button type="submit" class="green">Save Event Changes</button>
+          </form>
+        </div>
 
-        <table>
-          <thead><tr><th>Code</th><th>Guest</th><th>Status</th><th>Total</th></tr></thead>
-          <tbody id="hostGuestRows"></tbody>
-        </table>
+        <div id="hpanel_passes" style="display:none"></div>
       </div>
     </section>
   </main>
+
+  <div id="pinModal" class="modal">
+    <div class="modal-box">
+      <h3 style="margin:0 0 10px">PIN Sign In</h3>
+      <form id="guestLoginForm" style="display:grid;gap:9px;margin-bottom:16px">
+        <div class="muted">Guest Hub (sees all invited events — demo: <code>alex@example.com</code> / PIN <code>1234</code>)</div>
+        <input id="gl_handle" required placeholder="Email or handle *" />
+        <input id="gl_name" placeholder="Display name (for new account)" />
+        <input id="gl_pin" type="password" inputmode="numeric" required placeholder="PIN (4–8 digits) *" minlength="4" maxlength="8" />
+        <label class="muted" style="display:flex;gap:6px;align-items:center"><input id="gl_register" type="checkbox" /> Create new guest PIN account</label>
+        <button type="submit" class="green">Sign In as Guest</button>
+      </form>
+      <form id="hostUnlockForm" style="display:grid;gap:9px;border-top:1px solid var(--border);padding-top:14px">
+        <div class="muted">Current Event Host PIN (demo: <code>9999</code>)</div>
+        <input id="eh_pin" type="password" inputmode="numeric" required placeholder="Event Host PIN" minlength="4" maxlength="8" />
+        <button type="submit">Unlock Event Host</button>
+      </form>
+      <button id="closePinModal" type="button" class="ghost" style="width:100%;margin-top:10px">Close</button>
+    </div>
+  </div>
+
+  <div id="guestModal" class="modal">
+    <div class="modal-box">
+      <h3 style="margin:0 0 10px">Add / Edit Guest</h3>
+      <form id="guestModalForm" style="display:grid;gap:9px">
+        <input type="hidden" id="gm_id" />
+        <div class="form-grid">
+          <input id="gm_code" placeholder="Code (blank = auto)" />
+          <select id="gm_status">
+            <option value="Awaiting">Awaiting</option>
+            <option value="Attending">Attending</option>
+            <option value="Maybe">Maybe</option>
+            <option value="Declined">Declined</option>
+          </select>
+          <input id="gm_first" required placeholder="First Name *" />
+          <input id="gm_last" placeholder="Last Name" />
+          <input id="gm_handle" placeholder="Guest Email/Handle (links multi-event)" />
+          <input id="gm_attendees" type="number" min="1" max="20" value="1" />
+        </div>
+        <div style="display:flex;gap:8px">
+          <button id="closeGuestModal" type="button" class="ghost" style="flex:1">Cancel</button>
+          <button type="submit" class="green" style="flex:1">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <div id="toast" class="toast"></div>
   <script>${scriptLines}</script>
@@ -577,135 +853,215 @@ function buildClientHtml() {
 
 const CACHED_HTML = buildClientHtml();
 
-function findEvent(slug) {
-  const key = String(slug || "").trim().toLowerCase();
-  return db.events.find((e) => e.slug.toLowerCase() === key) || null;
-}
-
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
 
-  if (req.method === "GET" && url.pathname === "/health") {
-    return sendJson(res, 200, { ok: true, service: "sedhai-events", version: APP_VERSION });
-  }
-  if (req.method === "GET" && (url.pathname === "/assets/icon.svg" || url.pathname === "/favicon.ico")) {
-    return serveIcon(res, ["icon.svg", "logo.png"]);
-  }
+  if (req.method === "GET" && url.pathname === "/health") return sendJson(res, 200, { ok: true, service: "sedhai-events", version: APP_VERSION });
+  if (req.method === "GET" && (url.pathname === "/assets/icon.svg" || url.pathname === "/favicon.ico")) return serveIcon(res, ["icon.svg", "logo.png"]);
 
-  if (req.method === "GET" && url.pathname === "/api/events") {
+  const sess = getSession(req, url);
+
+  if (req.method === "GET" && url.pathname === "/api/bootstrap") {
+    const guestInvites = sess && sess.role === "guest" ? getGuestInvitations(sess.handle) : [];
     return sendJson(res, 200, {
       ok: true,
       brand: db.brand,
-      events: db.events.filter((e) => e.listed !== false).map(publicEventSummary)
+      events: db.events.filter((e) => e.listed !== false).map(publicEventSummary),
+      session: sess ? { role: sess.role, label: sess.label, eventIds: sess.eventIds || [] } : null,
+      guestInvites
     });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/auth/guest") {
+    let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
+    const handle = String(body.handle || "").trim().toLowerCase();
+    const pin = String(body.pin || "").trim();
+    if (!handle || pin.length < 4) return sendJson(res, 400, { ok: false, error: "Handle and 4+ digit PIN required." });
+    let acc = db.guestAccounts.find((a) => a.handle.toLowerCase() === handle);
+    if (!acc) {
+      if (!body.register) return sendJson(res, 401, { ok: false, error: "Account not found. Check Create new guest PIN account." });
+      acc = { id: `gacc-${crypto.randomUUID().slice(0, 6)}`, handle, name: String(body.name || handle).trim().slice(0, 60), phone: "", pinHash: hashPin(pin) };
+      db.guestAccounts.push(acc);
+      saveDb();
+    } else if (!verifyPin(pin, acc.pinHash)) {
+      return sendJson(res, 401, { ok: false, error: "Invalid PIN." });
+    }
+    const token = crypto.randomBytes(24).toString("hex");
+    db.sessions[token] = { role: "guest", handle: acc.handle, label: acc.name || acc.handle, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
+    saveDb();
+    return sendJson(res, 200, { ok: true, token });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+    if (sess && db.sessions[sess.token]) { delete db.sessions[sess.token]; saveDb(); }
+    return sendJson(res, 200, { ok: true });
   }
 
   if (req.method === "POST" && url.pathname === "/api/events") {
     let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
     const title = String(body.title || "").trim().slice(0, 90);
-    if (!title) return sendJson(res, 400, { ok: false, error: "Title required" });
+    const hostPin = String(body.hostPin || "").trim();
+    if (!title || hostPin.length < 4) return sendJson(res, 400, { ok: false, error: "Title and 4+ digit Host PIN required." });
     let slug = slugify(body.slug || title);
     if (findEvent(slug)) slug = `${slug}-${crypto.randomBytes(2).toString("hex")}`;
-    const hostCode = String(body.hostCode || randCode(6)).trim().toUpperCase().slice(0, 12);
     const ev = {
+      id: `ev-${crypto.randomUUID().slice(0, 6)}`,
       slug,
       title,
-      honoree: String(body.honoree || title).trim().slice(0, 60),
-      milestone: String(body.milestone || "Event").trim().slice(0, 40),
-      tagline: String(body.tagline || "").trim().slice(0, 160),
+      hostLabel: String(body.hostLabel || "Host").trim().slice(0, 60),
+      tagline: String(body.tagline || "").trim().slice(0, 180),
       dateText: String(body.dateText || "TBA").trim().slice(0, 80),
       timeText: String(body.timeText || "TBA").trim().slice(0, 60),
       venueName: String(body.venueName || "TBA").trim().slice(0, 80),
       venueAddress: String(body.venueAddress || "").trim().slice(0, 140),
-      contactName: String(body.contactName || "").trim().slice(0, 60),
-      contactPhone: String(body.contactPhone || "").trim().slice(0, 30),
-      accent: /^#[0-9a-fA-F]{6}$/.test(String(body.accent || "")) ? body.accent : "#e52521",
+      contactName: "",
+      contactPhone: "",
+      accent: /^#[0-9a-fA-F]{6}$/.test(String(body.accent || "")) ? body.accent : "#2563eb",
       listed: true,
-      webhookUrl: String(body.webhookUrl || "").trim().slice(0, 300),
-      hostCode,
+      webhookUrl: "",
+      hostPinHash: hashPin(hostPin),
       guests: []
     };
     db.events.unshift(ev);
+    const nextToken = sess ? sess.token : crypto.randomBytes(24).toString("hex");
+    const existingIds = (sess && sess.role === "host" && Array.isArray(sess.eventIds)) ? sess.eventIds : [];
+    db.sessions[nextToken] = {
+      role: "host",
+      label: ev.title,
+      eventIds: Array.from(new Set([...existingIds, ev.id])),
+      createdAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString()
+    };
     saveDb();
-    return sendJson(res, 200, { ok: true, slug, hostCode, event: publicEventSummary(ev), events: db.events.map(publicEventSummary) });
+    return sendJson(res, 200, { ok: true, token: nextToken, event: publicEventSummary(ev) });
   }
 
-  const evMatch = url.pathname.match(/^\/api\/events\/([a-z0-9-]+)(?:\/(verify|rsvp|guests))?$/i);
+  const evMatch = url.pathname.match(/^\/api\/events\/([a-z0-9-]+)(?:\/(state|host-auth|rsvp|guests|guests\/bulk|guests\/([a-zA-Z0-9_-]+)))?$/i);
   if (evMatch) {
     const ev = findEvent(evMatch[1]);
     if (!ev) return sendJson(res, 404, { ok: false, error: "Event not found" });
     const sub = (evMatch[2] || "").toLowerCase();
+    const guestIdParam = evMatch[3] || "";
 
     if (req.method === "GET" && !sub) {
       return sendJson(res, 200, { ok: true, event: publicEventSummary(ev) });
     }
 
-    if (req.method === "GET" && sub === "verify") {
-      const code = String(url.searchParams.get("code") || "").trim().toUpperCase();
-      if (code === ev.hostCode.toUpperCase()) {
-        return sendJson(res, 200, { valid: true, isHost: true, event: ev });
-      }
-      const g = ev.guests.find((x) => x.code.toUpperCase() === code);
-      if (!g) return sendJson(res, 200, { valid: false });
-      const family = g.parent ? ev.guests.filter((x) => x.parent && x.parent.toLowerCase() === g.parent.toLowerCase()) : [g];
-      return sendJson(res, 200, { valid: true, isHost: false, event: publicEventSummary(ev), family, alreadyRsvp: Boolean(g.rsvp), rsvp: g.rsvp || null });
+    if (req.method === "POST" && sub === "host-auth") {
+      let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
+      if (!verifyPin(String(body.pin || "").trim(), ev.hostPinHash)) return sendJson(res, 401, { ok: false, error: "Invalid host PIN." });
+      const nextToken = sess ? sess.token : crypto.randomBytes(24).toString("hex");
+      const prevIds = (sess && sess.role === "host" && Array.isArray(sess.eventIds)) ? sess.eventIds : [];
+      db.sessions[nextToken] = {
+        role: "host",
+        label: ev.title,
+        eventIds: Array.from(new Set([...prevIds, ev.id])),
+        createdAt: new Date().toISOString(),
+        lastSeenAt: new Date().toISOString()
+      };
+      saveDb();
+      return sendJson(res, 200, { ok: true, token: nextToken });
+    }
+
+    if (req.method === "GET" && sub === "state") {
+      const isHost = isEventHostAuthorized(req, ev);
+      const myInvites = sess && sess.role === "guest"
+        ? (ev.guests || []).filter((g) => (g.guestHandle || g.email || "").toLowerCase() === String(sess.handle || "").toLowerCase())
+        : [];
+      return sendJson(res, 200, {
+        ok: true,
+        isHost,
+        myInvites,
+        event: isHost
+          ? Object.assign({}, publicEventSummary(ev), { webhookUrl: ev.webhookUrl || "", guests: ev.guests || [] })
+          : publicEventSummary(ev)
+      });
     }
 
     if (req.method === "POST" && sub === "rsvp") {
+      if (!sess || sess.role !== "guest") return sendJson(res, 401, { ok: false, error: "Guest PIN sign-in required." });
       let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
-      const codes = Array.isArray(body.codes) ? body.codes.map((c) => String(c).toUpperCase()) : [];
+      const handle = String(sess.handle || "").toLowerCase();
       const rsvp = {
         status: String(body.status || "Attending"),
-        parentName: String(body.parentName || "").trim(),
-        phone: String(body.phone || "").trim(),
         attendees: String(body.attendees || "1"),
+        allergies: String(body.allergies || "None"),
         notes: String(body.notes || "").trim(),
         updatedAt: new Date().toISOString()
       };
-      ev.guests.forEach((g) => {
-        if (codes.includes(g.code.toUpperCase())) {
-          g.status = rsvp.status; g.parent = rsvp.parentName || g.parent; g.phone = rsvp.phone || g.phone;
-          g.attendees = rsvp.attendees; g.notes = rsvp.notes; g.rsvp = rsvp;
+      let updated = 0;
+      (ev.guests || []).forEach((g) => {
+        if ((g.guestHandle || g.email || "").toLowerCase() === handle) {
+          g.status = rsvp.status; g.attendees = rsvp.attendees; g.allergies = rsvp.allergies; g.notes = rsvp.notes; g.rsvp = rsvp;
+          updated += 1;
         }
       });
+      if (!updated) return sendJson(res, 403, { ok: false, error: "No invite on this event for your account." });
       saveDb();
-      forwardWebhook(ev, { action: "rsvp", slug: ev.slug, codes, rsvp });
+      forwardWebhook(ev, { action: "rsvp", slug: ev.slug, handle, rsvp });
       return sendJson(res, 200, { ok: true, rsvp });
     }
 
-    const isHost = String(req.headers["x-host-code"] || "").trim().toUpperCase() === ev.hostCode.toUpperCase();
-
     if (req.method === "PATCH" && !sub) {
-      if (!isHost) return sendJson(res, 403, { ok: false, error: "Unauthorized" });
+      if (!isEventHostAuthorized(req, ev)) return sendJson(res, 403, { ok: false, error: "Host PIN required." });
       let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
-      ["title", "honoree", "milestone", "tagline", "dateText", "timeText", "venueName", "venueAddress", "contactName", "contactPhone", "webhookUrl"].forEach((k) => {
+      ["title", "hostLabel", "tagline", "dateText", "timeText", "venueName", "venueAddress", "contactName", "contactPhone", "webhookUrl"].forEach((k) => {
         if (body[k] !== undefined) ev[k] = String(body[k]).trim().slice(0, 300);
       });
+      if (body.accent && /^#[0-9a-fA-F]{6}$/.test(String(body.accent))) ev.accent = body.accent;
       saveDb();
-      return sendJson(res, 200, { ok: true, event: ev });
+      return sendJson(res, 200, { ok: true, event: Object.assign({}, publicEventSummary(ev), { webhookUrl: ev.webhookUrl || "", guests: ev.guests || [] }) });
     }
 
     if (req.method === "POST" && sub === "guests") {
-      if (!isHost) return sendJson(res, 403, { ok: false, error: "Unauthorized" });
+      if (!isEventHostAuthorized(req, ev)) return sendJson(res, 403, { ok: false, error: "Host PIN required." });
       let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
       const firstName = String(body.firstName || "").trim();
-      if (!firstName) return sendJson(res, 400, { ok: false, error: "First name required" });
-      const code = String(body.code || randCode(6)).trim().toUpperCase().slice(0, 12);
-      ev.guests.push({
-        code,
-        firstName,
-        lastName: String(body.lastName || "").trim(),
-        parent: String(body.parent || "").trim(),
-        phone: "",
-        email: "",
-        status: "Awaiting",
-        attendees: "1",
-        allergies: "None",
-        notes: "",
-        rsvp: null
-      });
+      if (!firstName) return sendJson(res, 400, { ok: false, error: "First name required." });
+      const handle = String(body.guestHandle || "").trim().toLowerCase();
+      if (body.id) {
+        const g = ev.guests.find((x) => x.id === body.id);
+        if (g) {
+          g.code = String(body.code || g.code || randCode(6)).toUpperCase();
+          g.firstName = firstName; g.lastName = String(body.lastName || "").trim();
+          g.guestHandle = handle; g.email = handle; g.status = String(body.status || g.status);
+          g.attendees = String(body.attendees || g.attendees || "1");
+        }
+      } else {
+        ev.guests.push({
+          id: `g-${crypto.randomUUID().slice(0, 6)}`,
+          code: String(body.code || randCode(6)).trim().toUpperCase() || randCode(6),
+          firstName,
+          lastName: String(body.lastName || "").trim(),
+          guestHandle: handle,
+          email: handle,
+          phone: "",
+          status: String(body.status || "Awaiting"),
+          attendees: String(body.attendees || "1"),
+          allergies: "None",
+          notes: "",
+          rsvp: null
+        });
+      }
       saveDb();
-      return sendJson(res, 200, { ok: true, event: ev });
+      return sendJson(res, 200, { ok: true, event: Object.assign({}, publicEventSummary(ev), { webhookUrl: ev.webhookUrl || "", guests: ev.guests || [] }) });
+    }
+
+    if (req.method === "POST" && sub === "guests/bulk") {
+      if (!isEventHostAuthorized(req, ev)) return sendJson(res, 403, { ok: false, error: "Host PIN required." });
+      let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
+      const ids = new Set(Array.isArray(body.ids) ? body.ids.map(String) : []);
+      const status = String(body.status || "Awaiting");
+      ev.guests.forEach((g) => { if (ids.has(g.id)) g.status = status; });
+      saveDb();
+      return sendJson(res, 200, { ok: true, event: Object.assign({}, publicEventSummary(ev), { webhookUrl: ev.webhookUrl || "", guests: ev.guests || [] }) });
+    }
+
+    if (req.method === "DELETE" && guestIdParam) {
+      if (!isEventHostAuthorized(req, ev)) return sendJson(res, 403, { ok: false, error: "Host PIN required." });
+      ev.guests = ev.guests.filter((g) => g.id !== guestIdParam);
+      saveDb();
+      return sendJson(res, 200, { ok: true, event: Object.assign({}, publicEventSummary(ev), { webhookUrl: ev.webhookUrl || "", guests: ev.guests || [] }) });
     }
   }
 
@@ -714,5 +1070,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`Sedhai Events (${APP_VERSION}) listening on http://0.0.0.0:${PORT}`);
+  console.log(`Event Pass Hub (${APP_VERSION}) listening on http://0.0.0.0:${PORT}`);
 });
