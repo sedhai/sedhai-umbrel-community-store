@@ -2,7 +2,7 @@ manifestVersion: 2.0
 id: sedhai-events
 name: Sedhai Events
 category: Lifestyle
-version: "1.0.0"
+version: "1.0.1"
 tagline: Birthday & event VIP passes, QR invites, online sharing, RSVP tracking & host editor
 description: >-
   Create and manage birthday and family events with scannable QR VIP passes, shareable invite links,
