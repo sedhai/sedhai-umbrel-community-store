@@ -1,1 +1,908 @@
-html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lineage Hub — Multi-Family Directory</title>
+  <style>
+    :root {
+      --bg: #f6f8f7;
+      --surface: #ffffff;
+      --surface-2: #eef3f0;
+      --ink: #12201b;
+      --muted: #586c64;
+      --line: #dce5e0;
+      --accent: #0f766e;
+      --accent-soft: #e6f4f1;
+      --gold: #b45309;
+      --gold-soft: #fef3c7;
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+    }
+    .search-wrap {
+      flex: 1 1 320px;
+      max-width: 480px;
+      position: relative;
+    }
+    .search-wrap input {
+      width: 100%;
+      padding: 11px 14px 11px 38px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 14px;
+      outline: none;
+    }
+    .search-wrap input:focus {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+    .search-icon {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 14px;
+      pointer-events: none;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+    .hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      margin: 0 0 6px;
+      font-size: clamp(24px, 3.2vw, 34px);
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 66ch;
+      font-size: 14px;
+    }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: #b7cbc2;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .family-logo {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px 5px 6px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+    }
+    .family-logo svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
+    .family-surname {
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    .meta {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .names-preview {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .name-pill {
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .link-tag {
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+      cursor: pointer;
+      border: 0;
+    }
+    .card-actions {
+      margin-top: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 11px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button.soft {
+      background: var(--gold-soft);
+      color: var(--gold);
+      border-color: #f3d299;
+    }
+    .section {
+      margin-top: 28px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .section h2 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.01em;
+    }
+    .bridge-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+    .bridge-item {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .bridge-item strong { display: block; margin-bottom: 2px; }
+    .bridge-item span { color: var(--muted); font-size: 12px; }
+
+    /* Drawer / Modal */
+    dialog {
+      width: min(760px, calc(100vw - 24px));
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 0;
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 24px 60px rgba(18, 32, 27, 0.22);
+    }
+    dialog::backdrop { background: rgba(18, 32, 27, 0.45); backdrop-filter: blur(4px); }
+    .dlg-head {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .dlg-body {
+      padding: 20px 22px;
+      display: grid;
+      gap: 16px;
+    }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab { padding: 7px 12px; border-radius: 999px; font-size: 12px; }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .member-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--bg);
+    }
+    .locked-note { font-size: 12px; color: var(--muted); }
+    form.stack { display: grid; gap: 10px; }
+    form.stack input, form.stack select, form.stack textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+    }
+    .share-box {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      overflow-x: auto;
+    }
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 50;
+      background: var(--ink);
+      color: #fff;
+      padding: 11px 15px;
+      border-radius: 12px;
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#0f766e"/>
+          <path d="M16 7v18M16 14c-5 0-8 3-9 7M16 14c5 0 8 3 9 7" stroke="#fff" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+          <circle cx="16" cy="7" r="2.6" fill="#fef3c7"/>
+        </svg>
+        <span>Lineage Hub</span>
+      </div>
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input id="searchInput" type="search" placeholder="Search family surname, member name, alliance, or place…" autocomplete="off" />
+      </div>
+      <button id="openNewFamilyBtn" class="primary" type="button">+ New Family Page</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <h1>Connected Family Trees</h1>
+        <p>Only member names are visible at first. Open any family’s shareable page to join, back up its branch, trace marriage &amp; clan links, or request full member access from the author or admin.</p>
+      </div>
+      <div id="statsText" class="meta"></div>
+    </section>
+
+    <div id="filterChips" class="filters" aria-label="Filter by family"></div>
+
+    <section id="familyGrid" class="grid" aria-live="polite"></section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>Inter-Family Connections &amp; Alliances</h2>
+        <span id="requestCount" class="meta"></span>
+      </div>
+      <div id="connectionsList" class="bridge-list"></div>
+    </section>
+  </main>
+
+  <dialog id="familyDialog">
+    <div class="dlg-head">
+      <div id="dlgTitle" class="brand"></div>
+      <button id="closeDialogBtn" type="button">Close</button>
+    </div>
+    <div class="dlg-body">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview" type="button">Names &amp; Access</button>
+        <button class="tab" data-tab="join" type="button">Join Family</button>
+        <button class="tab" data-tab="backup" type="button">Backup &amp; Share</button>
+        <button class="tab" data-tab="requests" type="button">Access Requests</button>
+      </div>
+      <div id="tabContent"></div>
+    </div>
+  </dialog>
+
+  <dialog id="createDialog">
+    <div class="dlg-head">
+      <div class="brand">Create Shareable Family Page</div>
+      <button id="closeCreateBtn" type="button">Close</button>
+    </div>
+    <div class="dlg-body">
+      <form id="createFamilyForm" class="stack">
+        <input name="surname" required placeholder="Family surname (shown inside logo, e.g. Sedhai)" />
+        <input name="origin" required placeholder="Origin / clan / place (e.g. Kathmandu Valley)" />
+        <input name="author" required placeholder="Author or admin name" />
+        <input name="starterName" required placeholder="First member name (names only shown initially)" />
+        <button class="primary" type="submit">Create Family Page</button>
+      </form>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script>
+    const STORAGE_KEY = "lineage_hub_v1";
+
+    const SEED = {
+      families: [
+        {
+          id: "sedhai",
+          surname: "Sedhai",
+          origin: "Kathmandu & NSW",
+          author: "Ramesh Sedhai (Admin)",
+          color: "#0f766e",
+          members: [
+            { id: "s1", name: "Hari Prasad Sedhai", publicOnly: true, details: "Born c. 1938 · Kathmandu · Elder" },
+            { id: "s2", name: "Sita Devi Sedhai", publicOnly: true, details: "Born 1943 · Oral history keeper" },
+            { id: "s3", name: "Ramesh Sedhai", publicOnly: true, details: "Lineage Admin · Sydney" },
+            { id: "s4", name: "Anup Sedhai", publicOnly: true, details: "Archivist · Melbourne" }
+          ]
+        },
+        {
+          id: "sharma",
+          surname: "Sharma",
+          origin: "Pokhara & London",
+          author: "Kavita Sharma (Author)",
+          color: "#b45309",
+          members: [
+            { id: "sh1", name: "Bishnu Sharma", publicOnly: true, details: "Born c. 1946 · Teacher" },
+            { id: "sh2", name: "Kavita Sharma", publicOnly: true, details: "Branch Author · London" },
+            { id: "sh3", name: "Niraj Sharma", publicOnly: true, details: "Member · Toronto" }
+          ]
+        },
+        {
+          id: "adhikari",
+          surname: "Adhikari",
+          origin: "Lalitpur & Sydney",
+          author: "Prakash Adhikari (Admin)",
+          color: "#1d4ed8",
+          members: [
+            { id: "a1", name: "Gopal Adhikari", publicOnly: true, details: "Born 1950 · Patan" },
+            { id: "a2", name: "Maya Adhikari", publicOnly: true, details: "Born 1954 · Allied elder" },
+            { id: "a3", name: "Prakash Adhikari", publicOnly: true, details: "Branch Admin · Sydney" }
+          ]
+        }
+      ],
+      connections: [
+        { id: "c1", from: "sedhai", to: "sharma", type: "Marriage Alliance", note: "Ramesh Sedhai & Kavita branch link (c. 2014)" },
+        { id: "c2", from: "sedhai", to: "adhikari", type: "Clan & Matrimonial Link", note: "Shared Lalitpur / Sydney migration record" },
+        { id: "c3", from: "sharma", to: "adhikari", type: "Godparent / Witness", note: "Recorded family ceremony alliance" }
+      ],
+      accessRequests: []
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(SEED);
+        const parsed = JSON.parse(raw);
+        return {
+          families: Array.isArray(parsed.families) ? parsed.families : structuredClone(SEED.families),
+          connections: Array.isArray(parsed.connections) ? parsed.connections : structuredClone(SEED.connections),
+          accessRequests: Array.isArray(parsed.accessRequests) ? parsed.accessRequests : []
+        };
+      } catch {
+        return structuredClone(SEED);
+      }
+    }
+
+    let state = loadState();
+    let activeFilter = "all";
+    let searchQuery = "";
+    let activeFamilyId = null;
+    let activeTab = "overview";
+
+    const $ = (id) => document.getElementById(id);
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 2400);
+    }
+
+    function familyById(id) {
+      return state.families.find((f) => f.id === id);
+    }
+
+    function renderFamilyLogo(family) {
+      const initial = (family.surname || "?").slice(0, 1).toUpperCase();
+      return `
+        <div class="family-logo" title="${family.surname} Family Tree">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="15" fill="${family.color}" fill-opacity="0.14" stroke="${family.color}" stroke-width="1.8" />
+            <path d="M16 24V12M16 18c-3.5 0-5.8 2-7 5M16 18c3.5 0 5.8 2 7 5" stroke="${family.color}" stroke-width="2" stroke-linecap="round" fill="none" />
+            <circle cx="16" cy="10" r="3" fill="${family.color}" />
+          </svg>
+          <span class="family-surname" style="color:${family.color}">${escapeHtml(family.surname)}</span>
+          <span class="meta" style="margin-left:0">${initial}</span>
+        </div>
+      `;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function matchesQuery(fam) {
+      if (activeFilter !== "all" && fam.id !== activeFilter) return false;
+      if (!searchQuery) return true;
+      const q = searchQuery.toLowerCase();
+      const linkedNames = state.connections
+        .filter((c) => c.from === fam.id || c.to === fam.id)
+        .map((c) => {
+          const other = familyById(c.from === fam.id ? c.to : c.from);
+          return `${c.type} ${other ? other.surname : ""} ${c.note}`;
+        })
+        .join(" ");
+      const hay = `${fam.surname} ${fam.origin} ${fam.author} ${fam.members.map((m) => m.name).join(" ")} ${linkedNames}`.toLowerCase();
+      return hay.includes(q);
+    }
+
+    function renderChips() {
+      const chips = [{ id: "all", label: "All Families" }, ...state.families.map((f) => ({ id: f.id, label: f.surname }))];
+      $("filterChips").innerHTML = chips.map((c) =>
+        `<button class="chip ${activeFilter === c.id ? "active" : ""}" data-filter="${c.id}" type="button">${escapeHtml(c.label)}</button>`
+      ).join("");
+      $("filterChips").querySelectorAll(".chip").forEach((btn) => {
+        btn.onclick = () => {
+          activeFilter = btn.dataset.filter;
+          render();
+        };
+      });
+    }
+
+    function renderGrid() {
+      const visible = state.families.filter(matchesQuery);
+      $("statsText").textContent = `${visible.length} of ${state.families.length} family pages · ${state.connections.length} links`;
+
+      if (!visible.length) {
+        $("familyGrid").innerHTML = `<div class="card"><div class="meta">No matching family trees.</div></div>`;
+        return;
+      }
+
+      $("familyGrid").innerHTML = visible.map((fam) => {
+        const links = state.connections.filter((c) => c.from === fam.id || c.to === fam.id);
+        const approvedIds = new Set(
+          state.accessRequests
+            .filter((r) => r.familyId === fam.id && r.status === "Approved")
+            .map((r) => r.memberId || "__ALL__")
+        );
+        const fullUnlocked = approvedIds.has("__ALL__");
+
+        return `
+          <article class="card">
+            <div class="card-head">
+              ${renderFamilyLogo(fam)}
+              <span class="meta">${fam.members.length} names</span>
+            </div>
+            <div class="meta">${escapeHtml(fam.origin)} · Steward: ${escapeHtml(fam.author)}</div>
+            <div class="names-preview">
+              ${fam.members.map((m) => {
+                const unlocked = fullUnlocked || approvedIds.has(m.id);
+                return `<span class="name-pill" title="${unlocked ? escapeHtml(m.details) : "Name only — request access for details"}">${escapeHtml(m.name)}${unlocked ? " ✓" : ""}</span>`;
+              }).join("")}
+            </div>
+            <div class="links-row">
+              <span>Linked:</span>
+              ${links.length ? links.map((c) => {
+                const other = familyById(c.from === fam.id ? c.to : c.from);
+                if (!other) return "";
+                return `<button class="link-tag" data-open="${other.id}" type="button">${escapeHtml(other.surname)} (${escapeHtml(c.type)})</button>`;
+              }).join("") : `<span>None yet</span>`}
+            </div>
+            <div class="card-actions">
+              <button class="primary" data-open="${fam.id}" type="button">Open Family Page</button>
+              <button class="soft" data-request-family="${fam.id}" type="button">Ask Access</button>
+              <button data-backup-family="${fam.id}" type="button">Backup</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      $("familyGrid").querySelectorAll("[data-open]").forEach((el) => {
+        el.onclick = () => openFamilyDialog(el.dataset.open, "overview");
+      });
+      $("familyGrid").querySelectorAll("[data-request-family]").forEach((el) => {
+        el.onclick = () => openFamilyDialog(el.dataset.requestFamily, "requests");
+      });
+      $("familyGrid").querySelectorAll("[data-backup-family]").forEach((el) => {
+        el.onclick = () => exportFamilyBackup(el.dataset.backupFamily);
+      });
+    }
+
+    function renderConnections() {
+      const pending = state.accessRequests.filter((r) => r.status === "Pending").length;
+      $("requestCount").textContent = pending ? `${pending} pending access request(s)` : "No pending requests";
+
+      $("connectionsList").innerHTML = state.connections.map((c) => {
+        const a = familyById(c.from);
+        const b = familyById(c.to);
+        return `
+          <div class="bridge-item">
+            <strong>${escapeHtml(a ? a.surname : c.from)} ↔ ${escapeHtml(b ? b.surname : c.to)}</strong>
+            <div>${escapeHtml(c.type)}</div>
+            <span>${escapeHtml(c.note)}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function exportFamilyBackup(familyId) {
+      const fam = familyById(familyId);
+      if (!fam) return;
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        family: fam,
+        connections: state.connections.filter((c) => c.from === familyId || c.to === familyId)
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${fam.id}-family-backup.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Backed up ${fam.surname} family JSON`);
+    }
+
+    function openFamilyDialog(familyId, tab = "overview") {
+      activeFamilyId = familyId;
+      activeTab = tab;
+      const fam = familyById(familyId);
+      if (!fam) return;
+      $("dlgTitle").innerHTML = `${renderFamilyLogo(fam)} <span class="meta">Shareable Page · ${escapeHtml(fam.author)}</span>`;
+      renderDialogTab();
+      if (!$("familyDialog").open) $("familyDialog").showModal();
+    }
+
+    function renderDialogTab() {
+      const fam = familyById(activeFamilyId);
+      if (!fam) return;
+      $("familyDialog").querySelectorAll(".tab").forEach((t) => {
+        t.classList.toggle("active", t.dataset.tab === activeTab);
+      });
+
+      const famRequests = state.accessRequests.filter((r) => r.familyId === fam.id);
+      const fullUnlocked = famRequests.some((r) => r.memberId === "__ALL__" && r.status === "Approved");
+      const unlockedMemberIds = new Set(famRequests.filter((r) => r.status === "Approved").map((r) => r.memberId));
+      const shareUrl = `${location.origin}${location.pathname}?family=${encodeURIComponent(fam.id)}`;
+      const links = state.connections.filter((c) => c.from === fam.id || c.to === fam.id);
+
+      let html = "";
+      if (activeTab === "overview") {
+        html = `
+          <div class="meta">Origin: <strong>${escapeHtml(fam.origin)}</strong> · Only names are shown initially until approved by ${escapeHtml(fam.author)}.</div>
+          <div style="display:grid;gap:8px">
+            ${fam.members.map((m) => {
+              const canSee = fullUnlocked || unlockedMemberIds.has(m.id);
+              return `
+                <div class="member-row">
+                  <div>
+                    <strong>${escapeHtml(m.name)}</strong>
+                    <div class="locked-note">${canSee ? escapeHtml(m.details) : "Details locked (name-only view)"}</div>
+                  </div>
+                  ${canSee
+                    ? `<span class="pill" style="background:var(--accent-soft);color:var(--accent);padding:4px 9px;border-radius:999px;font-size:12px">Access Granted</span>`
+                    : `<button class="soft" data-ask-member="${m.id}" type="button">Ask for Member Details</button>`
+                  }
+                </div>
+              `;
+            }).join("")}
+          </div>
+          <div class="card-actions">
+            <button class="primary" id="askEntireFamilyBtn" type="button">Ask Author/Admin for Entire Family</button>
+          </div>
+          <div class="links-row">
+            <strong>Linked Families:</strong>
+            ${links.length ? links.map((c) => {
+              const other = familyById(c.from === fam.id ? c.to : c.from);
+              return `<span class="name-pill">${escapeHtml(other ? other.surname : c.to)} · ${escapeHtml(c.type)}</span>`;
+            }).join("") : "<span>None</span>"}
+          </div>
+        `;
+      } else if (activeTab === "join") {
+        html = `
+          <form id="joinForm" class="stack">
+            <div class="meta">New relatives can join the <strong>${escapeHtml(fam.surname)}</strong> family page (name shown first; details stay gated until approved).</div>
+            <input name="name" required placeholder="Your full name" />
+            <input name="relationNote" required placeholder="Connection note (e.g. Child of Hari, marriage link)" />
+            <select name="linkFamilyId">
+              <option value="">Optional: link to another family</option>
+              ${state.families.filter((x) => x.id !== fam.id).map((x) => `<option value="${x.id}">${escapeHtml(x.surname)}</option>`).join("")}
+            </select>
+            <button class="primary" type="submit">Join ${escapeHtml(fam.surname)} Family</button>
+          </form>
+        `;
+      } else if (activeTab === "backup") {
+        html = `
+          <div class="meta">Share this direct link so relatives can view names, join, or request access:</div>
+          <div class="share-box"><span id="shareLinkText">${escapeHtml(shareUrl)}</span><button id="copyShareBtn" type="button">Copy</button></div>
+          <div class="card-actions">
+            <button class="primary" id="dlgBackupBtn" type="button">Download ${escapeHtml(fam.surname)} Backup JSON</button>
+          </div>
+        `;
+      } else {
+        html = `
+          <form id="accessRequestForm" class="stack">
+            <div class="meta">Request access from <strong>${escapeHtml(fam.author)}</strong> for a specific member or the entire family.</div>
+            <input name="requester" required placeholder="Your name or email" />
+            <select name="scope">
+              <option value="__ALL__">Entire ${escapeHtml(fam.surname)} family</option>
+              ${fam.members.map((m) => `<option value="${m.id}">Specific member: ${escapeHtml(m.name)}</option>`).join("")}
+            </select>
+            <textarea name="reason" rows="2" required placeholder="Reason for access (e.g. verifying marriage line or birth record)"></textarea>
+            <button class="primary" type="submit">Send Access Request</button>
+          </form>
+          <div style="display:grid;gap:8px">
+            ${famRequests.length ? famRequests.map((r) => `
+              <div class="member-row">
+                <div>
+                  <strong>${escapeHtml(r.requester)}</strong> · <span class="meta">${escapeHtml(r.scopeLabel)}</span>
+                  <div class="locked-note">${escapeHtml(r.reason)} · Status: <strong>${escapeHtml(r.status)}</strong></div>
+                </div>
+                ${r.status === "Pending" ? `
+                  <div class="card-actions" style="margin:0">
+                    <button class="primary" data-decide="${r.id}" data-status="Approved" type="button">Approve</button>
+                    <button data-decide="${r.id}" data-status="Declined" type="button">Decline</button>
+                  </div>
+                ` : ""}
+              </div>
+            `).join("") : `<div class="locked-note">No requests for this family yet.</div>`}
+          </div>
+        `;
+      }
+
+      $("tabContent").innerHTML = html;
+
+      $("askEntireFamilyBtn")?.addEventListener("click", () => {
+        activeTab = "requests";
+        renderDialogTab();
+        const sel = $("tabContent").querySelector('select[name="scope"]');
+        if (sel) sel.value = "__ALL__";
+      });
+
+      $("tabContent").querySelectorAll("[data-ask-member]").forEach((btn) => {
+        btn.onclick = () => {
+          activeTab = "requests";
+          renderDialogTab();
+          const sel = $("tabContent").querySelector('select[name="scope"]');
+          if (sel) sel.value = btn.dataset.askMember;
+        };
+      });
+
+      $("joinForm")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const name = String(fd.get("name") || "").trim();
+        const relationNote = String(fd.get("relationNote") || "").trim();
+        const linkFamilyId = String(fd.get("linkFamilyId") || "");
+        if (!name) return;
+        fam.members.push({
+          id: `m-${Date.now().toString(36)}`,
+          name,
+          publicOnly: true,
+          details: relationNote || "Joined via shareable family page"
+        });
+        if (linkFamilyId && !state.connections.some((c) => (c.from === fam.id && c.to === linkFamilyId) || (c.from === linkFamilyId && c.to === fam.id))) {
+          state.connections.push({
+            id: `c-${Date.now().toString(36)}`,
+            from: fam.id,
+            to: linkFamilyId,
+            type: "Family Link",
+            note: `${name} linked ${fam.surname} with ${familyById(linkFamilyId)?.surname || linkFamilyId}`
+          });
+        }
+        saveState();
+        render();
+        activeTab = "overview";
+        renderDialogTab();
+        showToast(`${name} added to ${fam.surname}`);
+      });
+
+      $("copyShareBtn")?.addEventListener("click", () => {
+        navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        showToast("Share link copied");
+      });
+
+      $("dlgBackupBtn")?.addEventListener("click", () => exportFamilyBackup(fam.id));
+
+      $("accessRequestForm")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const scope = String(fd.get("scope") || "__ALL__");
+        const member = fam.members.find((m) => m.id === scope);
+        state.accessRequests.unshift({
+          id: `req-${Date.now().toString(36)}`,
+          familyId: fam.id,
+          memberId: scope,
+          scopeLabel: member ? member.name : `Entire ${fam.surname} family`,
+          requester: String(fd.get("requester") || "").trim(),
+          reason: String(fd.get("reason") || "").trim(),
+          status: "Pending"
+        });
+        saveState();
+        render();
+        renderDialogTab();
+        showToast(`Access request sent to ${fam.author}`);
+      });
+
+      $("tabContent").querySelectorAll("[data-decide]").forEach((btn) => {
+        btn.onclick = () => {
+          const req = state.accessRequests.find((r) => r.id === btn.dataset.decide);
+          if (!req) return;
+          req.status = btn.dataset.status;
+          saveState();
+          render();
+          renderDialogTab();
+          showToast(`Request ${req.status.toLowerCase()}`);
+        };
+      });
+    }
+
+    function render() {
+      renderChips();
+      renderGrid();
+      renderConnections();
+    }
+
+    $("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value.trim();
+      renderGrid();
+    });
+
+    $("familyDialog").querySelectorAll(".tab").forEach((tab) => {
+      tab.onclick = () => {
+        activeTab = tab.dataset.tab;
+        renderDialogTab();
+      };
+    });
+
+    $("closeDialogBtn").onclick = () => $("familyDialog").close();
+    $("openNewFamilyBtn").onclick = () => $("createDialog").showModal();
+    $("closeCreateBtn").onclick = () => $("createDialog").close();
+
+    $("createFamilyForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const surname = String(fd.get("surname") || "").trim();
+      if (!surname) return;
+      const palette = ["#0f766e", "#b45309", "#1d4ed8", "#7e22ce", "#be123c"];
+      const id = `${surname.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36).slice(-3)}`;
+      state.families.push({
+        id,
+        surname,
+        origin: String(fd.get("origin") || "").trim(),
+        author: String(fd.get("author") || "").trim(),
+        color: palette[state.families.length % palette.length],
+        members: [{
+          id: `m-${Date.now().toString(36)}`,
+          name: String(fd.get("starterName") || "").trim(),
+          publicOnly: true,
+          details: "Starter member"
+        }]
+      });
+      saveState();
+      $("createDialog").close();
+      e.target.reset();
+      render();
+      showToast(`Created ${surname} family page`);
+    });
+
+    const params = new URLSearchParams(location.search);
+    const initialFamily = params.get("family");
+    render();
+    if (initialFamily && familyById(initialFamily)) {
+      openFamilyDialog(initialFamily, "overview");
+    }
+  </script>
+</body>
+</html>
