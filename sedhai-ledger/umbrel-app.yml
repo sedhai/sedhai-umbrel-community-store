@@ -2,7 +2,7 @@ manifestVersion: 2.0
 id: sedhai-ledger
 name: Sedhai Ledger
 category: Utilities
-version: "1.0.1"
+version: "1.0.2"
 tagline: Simple family notes and multi-store shopping list with sale prices and purchase dates
 description: >-
   Keep a calm family shopping list grouped by store (including items sold at multiple stores),
