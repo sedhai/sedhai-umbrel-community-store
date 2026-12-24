@@ -3,7 +3,7 @@ id: sedhai-ledger
 name: Sedhai Ledger
 category: Utilities
 version: "2.0.0"
-tagline: Everyday shopping, per-event notes, instant search, PIN PWA auto-login & recovery
+tagline: v2.0 Everyday shopping, per-event notes, instant search, PIN PWA auto-login & recovery
 description: >-
   Revamped family shopping list and notes app with everyday shopping + per-event notes,
   cross-data search, atomic JSON persistence, rolling snapshots, shared checklists, and SSE sync.
