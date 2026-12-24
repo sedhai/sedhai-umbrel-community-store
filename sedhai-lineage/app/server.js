@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v2.0.0";
+const APP_VERSION = "v3.0.0";
 const PORT = Number(process.env.PORT || 3860);
 const PREFERRED_DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "assets");
@@ -45,12 +45,18 @@ function resolveStorage() {
   if (!writable) warning = "Memory fallback active: no writable data directory found.";
 
   const backupsDir = path.join(activeDir, "backups");
+  const autoBackupsDir = path.join(backupsDir, "auto");
   const photosDir = path.join(activeDir, "photos");
-  if (writable) { safeMkdir(backupsDir); safeMkdir(photosDir); }
+  if (writable) {
+    safeMkdir(backupsDir);
+    safeMkdir(autoBackupsDir);
+    safeMkdir(photosDir);
+  }
 
   return {
     dataDir: activeDir,
     backupsDir,
+    autoBackupsDir,
     photosDir,
     treeFile: path.join(activeDir, "tree.json"),
     backupFile: path.join(activeDir, "tree.json.bak"),
@@ -105,11 +111,12 @@ function defaultTree() {
   const spId = "p-spouse";
   const chId = "p-child";
   return {
-    version: 2,
+    version: 3,
     users: [],
     sessions: {},
     categories: ["Core Bio", "Migration", "Occupation", "Stories", "Heirlooms", "Medical", "Sources"],
     livingPrivacy: true,
+    autoBackup: { enabled: true, intervalSeconds: 120, keepCount: 30, lastAutoAt: "" },
     people: [
       {
         id: gpId,
@@ -232,12 +239,17 @@ function normalizeTree(raw) {
     profile: [],
     categories: ["Core Bio"]
   }, p)) : base.people;
+  const autoBackup = Object.assign(
+    { enabled: true, intervalSeconds: 120, keepCount: 30, lastAutoAt: "" },
+    raw.autoBackup && typeof raw.autoBackup === "object" ? raw.autoBackup : {}
+  );
   return Object.assign(base, raw, {
-    version: Number(raw.version || 2),
+    version: Number(raw.version || 3),
     users: Array.isArray(raw.users) ? raw.users : [],
     sessions: raw.sessions && typeof raw.sessions === "object" ? raw.sessions : {},
     categories: Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
     livingPrivacy: raw.livingPrivacy !== undefined ? Boolean(raw.livingPrivacy) : true,
+    autoBackup,
     people,
     updatedAt: raw.updatedAt || new Date().toISOString()
   });
@@ -258,26 +270,47 @@ function loadTree() {
 }
 
 let tree = loadTree();
+let lastAutoWriteMs = 0;
 
-function writeSnapshot(target) {
-  if (!STORAGE.writable) return;
+function writeSnapshot(target, isAuto = false) {
+  if (!STORAGE.writable) return null;
   try {
-    safeMkdir(STORAGE.backupsDir);
+    const dir = isAuto ? STORAGE.autoBackupsDir : STORAGE.backupsDir;
+    safeMkdir(dir);
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const prefix = isAuto ? "auto-tree" : "tree";
+    const filename = `${prefix}-${stamp}.json`;
     fs.writeFileSync(
-      path.join(STORAGE.backupsDir, `tree-${stamp}.json`),
+      path.join(dir, filename),
       JSON.stringify(Object.assign({}, target, { sessions: {} }), null, 2),
       "utf8"
     );
-    const files = fs.readdirSync(STORAGE.backupsDir).filter((f) => f.endsWith(".json")).sort();
-    while (files.length > 25) {
-      try { fs.unlinkSync(path.join(STORAGE.backupsDir, files.shift())); } catch {}
+    const keep = isAuto ? Math.max(5, Math.min(200, Number(target.autoBackup?.keepCount || 30))) : 25;
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+    while (files.length > keep) {
+      try { fs.unlinkSync(path.join(dir, files.shift())); } catch {}
     }
-  } catch {}
+    if (isAuto) {
+      target.autoBackup = Object.assign({}, target.autoBackup, { lastAutoAt: new Date().toISOString() });
+    }
+    return filename;
+  } catch {
+    return null;
+  }
+}
+
+function maybeAutoBackup(target, force = false) {
+  const cfg = target.autoBackup || {};
+  if (!cfg.enabled) return;
+  const intervalMs = Math.max(15, Number(cfg.intervalSeconds || 120)) * 1000;
+  const now = Date.now();
+  if (!force && now - lastAutoWriteMs < intervalMs) return;
+  lastAutoWriteMs = now;
+  writeSnapshot(target, true);
 }
 
 function saveTree(target = tree, snap = false) {
-  target.version = Number(target.version || 2) + 1;
+  target.version = Number(target.version || 3) + 1;
   target.updatedAt = new Date().toISOString();
   if (!STORAGE.writable) return;
   const serialized = JSON.stringify(target, null, 2);
@@ -288,7 +321,8 @@ function saveTree(target = tree, snap = false) {
     }
     fs.writeFileSync(tmp, serialized, "utf8");
     fs.renameSync(tmp, STORAGE.treeFile);
-    if (snap) writeSnapshot(target);
+    if (snap) writeSnapshot(target, false);
+    maybeAutoBackup(target, false);
     storageWarning = STORAGE.warning;
   } catch (err) {
     try { fs.unlinkSync(tmp); } catch {}
@@ -298,16 +332,26 @@ function saveTree(target = tree, snap = false) {
 
 function listSnapshots() {
   if (!STORAGE.writable) return [];
-  try {
-    return fs.readdirSync(STORAGE.backupsDir)
-      .filter((f) => f.endsWith(".json"))
-      .sort()
-      .reverse()
-      .map((name) => {
-        const st = fs.statSync(path.join(STORAGE.backupsDir, name));
-        return { name, sizeBytes: st.size, modifiedAt: st.mtime.toISOString() };
-      });
-  } catch { return []; }
+  const entries = [];
+  const dirs = [
+    { dir: STORAGE.backupsDir, kind: "manual" },
+    { dir: STORAGE.autoBackupsDir, kind: "auto" }
+  ];
+  for (const { dir, kind } of dirs) {
+    try {
+      for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+        const full = path.join(dir, name);
+        const st = fs.statSync(full);
+        entries.push({
+          name,
+          kind,
+          sizeBytes: st.size,
+          modifiedAt: st.mtime.toISOString()
+        });
+      }
+    } catch {}
+  }
+  return entries.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 40);
 }
 
 function getAuthedUser(req, url) {
@@ -377,8 +421,6 @@ function findDuplicates() {
 }
 
 function getUpcomingAnniversaries() {
-  const now = new Date();
-  const month = now.getMonth() + 1;
   const out = [];
   tree.people.forEach((p) => {
     const b = p.birth || {};
@@ -460,6 +502,56 @@ function exportGedcom() {
   return lines.join("\n");
 }
 
+function linkMembersManual(sourceId, targetId, relation) {
+  const src = tree.people.find((p) => p.id === sourceId);
+  const dst = tree.people.find((p) => p.id === targetId);
+  if (!src || !dst || src.id === dst.id) return false;
+  if (relation === "parent") {
+    src.parents = Array.from(new Set((src.parents || []).concat(dst.id)));
+  } else if (relation === "child") {
+    dst.parents = Array.from(new Set((dst.parents || []).concat(src.id)));
+  } else if (relation === "spouse") {
+    src.spouses = Array.from(new Set((src.spouses || []).concat(dst.id)));
+    dst.spouses = Array.from(new Set((dst.spouses || []).concat(src.id)));
+  } else if (relation === "sibling") {
+    const merged = Array.from(new Set((src.parents || []).concat(dst.parents || [])));
+    src.parents = merged.slice();
+    dst.parents = merged.slice();
+  } else if (relation === "unlink_parent") {
+    src.parents = (src.parents || []).filter((id) => id !== dst.id);
+    dst.parents = (dst.parents || []).filter((id) => id !== src.id);
+  } else if (relation === "unlink_spouse") {
+    src.spouses = (src.spouses || []).filter((id) => id !== dst.id);
+    dst.spouses = (dst.spouses || []).filter((id) => id !== src.id);
+  }
+  return true;
+}
+
+function mergeImportedTree(incoming, mode = "merge") {
+  const normalized = normalizeTree(incoming);
+  if (mode === "replace") {
+    const keepUsers = tree.users.length ? tree.users : normalized.users;
+    const keepSessions = tree.sessions;
+    tree = Object.assign(normalized, { users: keepUsers, sessions: keepSessions });
+    return;
+  }
+  const byId = new Map(tree.people.map((p) => [p.id, p]));
+  for (const person of normalized.people) {
+    if (!byId.has(person.id)) {
+      tree.people.push(person);
+      byId.set(person.id, person);
+    } else {
+      const existing = byId.get(person.id);
+      existing.parents = Array.from(new Set((existing.parents || []).concat(person.parents || [])));
+      existing.spouses = Array.from(new Set((existing.spouses || []).concat(person.spouses || [])));
+      existing.profile = (existing.profile || []).concat(person.profile || []);
+      existing.events = (existing.events || []).concat(person.events || []);
+      existing.sources = (existing.sources || []).concat(person.sources || []);
+    }
+  }
+  tree.categories = Array.from(new Set((tree.categories || []).concat(normalized.categories || [])));
+}
+
 function snapshot(user, focusOverride, generations = 3) {
   const focusId = focusOverride || user.personId || (tree.people[0] && tree.people[0].id) || "";
   const places = Array.from(new Set(tree.people.flatMap((p) => [
@@ -480,6 +572,7 @@ function snapshot(user, focusOverride, generations = 3) {
     storageWarning,
     activeDataDir: STORAGE.dataDir,
     livingPrivacy: tree.livingPrivacy,
+    autoBackup: tree.autoBackup,
     user: { id: user.id, username: user.username, personId: user.personId },
     focusId,
     categories: tree.categories,
@@ -496,14 +589,19 @@ const CLIENT_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"/
 :root{--bg:#0b1110;--panel:#131c1a;--card:#1b2724;--border:rgba(255,255,255,.12);--text:#f3f7f5;--muted:#95a7a1;--mint:#34d399;--gold:#fbbf24;--sky:#38bdf8}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text)}
 header{position:sticky;top:0;z-index:10;background:rgba(11,17,16,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:12px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.wrap{max-width:1240px;margin:0 auto;padding:18px 16px 64px}
+.wrap{max-width:1280px;margin:0 auto;padding:18px 16px 64px}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:14px}
 .warn{background:rgba(251,191,36,.15);border:1px solid var(--gold);color:var(--gold);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13px}
-.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:14px}@media(max-width:920px){.grid{grid-template-columns:1fr}}
+.ok{background:rgba(52,211,153,.14);border:1px solid var(--mint);color:var(--mint);border-radius:12px;padding:8px 12px;margin-bottom:12px;font-size:12px}
+.grid{display:grid;grid-template-columns:1.38fr 1fr;gap:14px}@media(max-width:940px){.grid{grid-template-columns:1fr}}
 .tier{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:8px 0}
-.node{width:205px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;text-align:center;cursor:pointer}
+.node{width:205px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;text-align:center;cursor:pointer;user-select:none}
 .node.focus{border-color:var(--mint);box-shadow:0 0 0 2px rgba(52,211,153,.25)}
+.node.drag-over{border-color:var(--sky);background:#163038}
 .node img{width:64px;height:64px;border-radius:14px;object-fit:cover;background:#0d1413}
+.drop-zones{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}@media(max-width:700px){.drop-zones{grid-template-columns:repeat(2,1fr)}}
+.drop-zone{border:1.5px dashed var(--border);border-radius:12px;padding:10px;text-align:center;font-size:12px;color:var(--muted);background:#0f1715}
+.drop-zone.over{border-color:var(--mint);color:var(--mint);background:#132620}
 .muted{color:var(--muted);font-size:12px}
 .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#0d1413;color:var(--mint);border:1px solid var(--border);margin:2px}
 .tab{background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
@@ -515,19 +613,21 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
 .timeline-item{padding:8px 10px;border-left:2px solid var(--mint);margin-bottom:8px;background:var(--card);border-radius:0 10px 10px 0}
 </style></head><body>
 <header>
-  <div><strong>Sedhai Lineage</strong> <span class="pill">${APP_VERSION}</span> <span id="relBadge" class="pill" style="color:var(--sky)"></span></div>
+  <div><strong>Sedhai Lineage</strong> <span class="pill">${APP_VERSION}</span> <span id="relBadge" class="pill" style="color:var(--sky)"></span> <span id="syncStatus" class="muted"></span></div>
   <div class="row" style="margin:0">
-    <input id="searchInput" placeholder="Search people / places…" style="width:170px"/>
+    <input id="searchInput" placeholder="Search people / places…" style="width:155px"/>
     <select id="focusSelect"></select>
     <select id="genSelect"><option value="2">2 Gens</option><option value="3" selected>3 Gens</option><option value="4">4 Gens</option></select>
     <button id="myTreeBtn" class="ghost" type="button">My Tree</button>
+    <button id="syncBtn" class="ghost" type="button">Sync Refresh</button>
     <button id="tabTree" class="tab active" type="button">Tree</button>
-    <button id="tabTimeline" class="tab" type="button">Timeline &amp; Places</button>
-    <button id="tabTools" class="tab" type="button">Hints, Dupes &amp; Exports</button>
+    <button id="tabTimeline" class="tab" type="button">Timeline</button>
+    <button id="tabTools" class="tab" type="button">Backup &amp; Sync</button>
   </div>
 </header>
 <main class="wrap">
   <div id="warn" class="warn" style="display:none"></div>
+  <div id="toast" class="ok" style="display:none"></div>
   <div id="authPanel" class="panel" style="max-width:420px;margin:32px auto">
     <h2 style="margin:0 0 8px">Sign In to Your Family Tree</h2>
     <form id="authForm" style="display:grid;gap:10px">
@@ -540,19 +640,41 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
     <div id="viewTree" class="grid">
       <section class="panel">
         <div class="row" style="justify-content:space-between">
-          <div><h3 style="margin:0">Photo Family Tree (<span id="focusName"></span>)</h3><div class="muted">Pedigree &amp; Descendant View centered on signed-in / selected relative</div></div>
+          <div><h3 style="margin:0">Photo Family Tree (<span id="focusName"></span>)</h3><div class="muted">Drag any member card onto a drop zone or another card to link</div></div>
           <label class="muted"><input id="privacyChk" type="checkbox"/> Hide living details on export</label>
+        </div>
+        <div class="drop-zones">
+          <div class="drop-zone" data-rel="parent">Drop here: Make <strong>Parent</strong> of focus</div>
+          <div class="drop-zone" data-rel="child">Drop here: Make <strong>Child</strong> of focus</div>
+          <div class="drop-zone" data-rel="spouse">Drop here: Link as <strong>Spouse</strong></div>
+          <div class="drop-zone" data-rel="sibling">Drop here: Link as <strong>Sibling</strong></div>
         </div>
         <div id="searchResults" class="row"></div>
         <div id="treeCanvas"></div>
       </section>
       <section>
         <div class="panel">
+          <h3 style="margin:0 0 8px">Manual Link &amp; Unlink</h3>
+          <div class="row">
+            <select id="linkSrc" style="flex:1"></select>
+            <select id="linkRel">
+              <option value="parent">is Parent of</option>
+              <option value="child">is Child of</option>
+              <option value="spouse">is Spouse of</option>
+              <option value="sibling">is Sibling of</option>
+              <option value="unlink_parent">Unlink Parent/Child</option>
+              <option value="unlink_spouse">Unlink Spouse</option>
+            </select>
+            <select id="linkDst" style="flex:1"></select>
+            <button id="applyLinkBtn" class="ghost" type="button">Link</button>
+          </div>
+        </div>
+        <div class="panel">
           <h3 style="margin:0 0 8px">Profile, Events, Sources &amp; Categories</h3>
           <form id="profileForm" style="display:grid;gap:8px">
             <div class="row">
               <input id="pName" required placeholder="Full name" style="flex:1"/>
-              <input id="pMaiden" placeholder="Maiden/Birth surname" style="width:150px"/>
+              <input id="pMaiden" placeholder="Maiden surname" style="width:140px"/>
               <select id="pSex"><option value="U">Unspecified</option><option value="F">Female</option><option value="M">Male</option></select>
             </div>
             <div class="row">
@@ -573,10 +695,6 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
               <button id="linkMeBtn" class="ghost" type="button">Link to My Login</button>
             </div>
             <div class="row">
-              <select id="parentSelect"><option value="">+ Add Parent…</option></select>
-              <select id="spouseSelect"><option value="">+ Add Spouse…</option></select>
-            </div>
-            <div class="row">
               <input id="catInput" placeholder="Category" style="width:110px"/>
               <input id="fieldLabel" placeholder="Profile label" style="flex:1"/>
               <input id="fieldValue" placeholder="Value" style="flex:1"/>
@@ -584,15 +702,15 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
             </div>
             <div id="fieldsList"></div>
             <div class="row">
-              <input id="evType" placeholder="Event (Marriage, Census)" style="width:130px"/>
+              <input id="evType" placeholder="Event" style="width:120px"/>
               <input id="evYear" placeholder="Year / c." style="width:90px"/>
               <input id="evPlace" placeholder="Place" style="flex:1"/>
               <button id="addEventBtn" class="ghost" type="button">+ Event</button>
             </div>
             <div id="eventsList"></div>
             <div class="row">
-              <input id="srcTitle" placeholder="Source (Certificate, Archive)" style="flex:1"/>
-              <input id="srcCite" placeholder="Citation / Notes" style="flex:1"/>
+              <input id="srcTitle" placeholder="Source" style="flex:1"/>
+              <input id="srcCite" placeholder="Citation" style="flex:1"/>
               <button id="addSourceBtn" class="ghost" type="button">+ Source</button>
             </div>
             <div id="sourcesList"></div>
@@ -601,7 +719,7 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
           </form>
         </div>
         <div class="panel">
-          <h3 style="margin:0 0 8px">Add Relative</h3>
+          <h3 style="margin:0 0 8px">Quick Add Relative</h3>
           <form id="newPersonForm" class="row">
             <input id="npName" required placeholder="Relative's name" style="flex:1"/>
             <input id="npBirth" type="number" placeholder="Birth year" style="width:105px"/>
@@ -623,31 +741,54 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
       <div id="placesBox"></div>
     </div>
     <div id="viewTools" class="panel" style="display:none">
+      <h3 style="margin:0 0 8px">Auto Backup Settings</h3>
       <div class="row">
-        <button id="snapBtn" class="ghost" type="button">Save Snapshot</button>
+        <label class="muted"><input id="autoBackupChk" type="checkbox"/> Enable auto backup</label>
+        <input id="autoInterval" type="number" min="15" max="3600" style="width:100px" placeholder="Sec"/>
+        <button id="saveAutoBtn" class="ghost" type="button">Save Auto Backup</button>
+        <button id="snapBtn" class="ghost" type="button">Backup Now</button>
+      </div>
+      <h3 style="margin:12px 0 8px">Export &amp; Import</h3>
+      <div class="row">
         <button id="gedBtn" class="ghost" type="button">Export GEDCOM 5.5.1</button>
         <button id="jsonBtn" class="ghost" type="button">Export JSON</button>
+        <input id="importFile" type="file" accept=".json,application/json"/>
+        <select id="importMode"><option value="merge">Merge into tree</option><option value="replace">Replace tree</option></select>
+        <button id="importBtn" type="button">Import JSON</button>
       </div>
       <h3 style="margin:12px 0 6px">Research Hints &amp; Duplicate Check</h3>
       <div id="hintsBox"></div>
-      <h3 style="margin:12px 0 6px">Snapshots</h3>
+      <h3 style="margin:12px 0 6px">Snapshots (Manual &amp; Auto)</h3>
       <div id="snapshotsBox"></div>
     </div>
   </div>
 </main>
 <script>(function(){
-  const K='sedhai_lineage_tok';
-  let tok=localStorage.getItem(K)||'', st=null, selectedId='', pendingPhoto='', draftFields=[], draftEvents=[], draftSources=[], activeView='tree';
+  const K='sedhai_lineage_tok', CACHE_K='sedhai_lineage_cache_v3';
+  let tok=localStorage.getItem(K)||'', st=null, selectedId='', draggedId='', pendingPhoto='', draftFields=[], draftEvents=[], draftSources=[], activeView='tree', importedPayload=null;
   const avatarFallback='data:image/svg+xml;utf8,'+encodeURIComponent(${JSON.stringify(DEFAULT_AVATAR_SVG)});
+  function showToast(msg){const el=document.getElementById('toast');el.textContent=msg;el.style.display='block';setTimeout(()=>{el.style.display='none'},3200)}
   async function api(u,m,b){const h={'Content-Type':'application/json'};if(tok)h['x-session-token']=tok;const r=await fetch(u,{method:m||'GET',headers:h,body:b?JSON.stringify(b):undefined});if(u==='/api/export/gedcom')return r.text();return r.json()}
+  function cacheLocal(snap){try{localStorage.setItem(CACHE_K,JSON.stringify({savedAt:Date.now(),snapshot:snap}))}catch{}}
+  function readCache(){try{const raw=localStorage.getItem(CACHE_K);return raw?JSON.parse(raw):null}catch{return null}}
   function renderTier(title,list){
     const wrap=document.createElement('div'); wrap.innerHTML='<div class="muted" style="text-align:center;margin-top:8px">'+title+'</div>';
     const tier=document.createElement('div'); tier.className='tier';
     (list||[]).forEach(p=>{
-      const card=document.createElement('div'); card.className='node'+(p.id===st.focusId?' focus':'');
+      const card=document.createElement('div'); card.className='node'+(p.id===st.focusId?' focus':''); card.draggable=true;
       const place=(p.birth&&p.birth.place)?' • '+p.birth.place:'';
       card.innerHTML='<img src="'+(p.photoUrl||avatarFallback)+'" alt=""/><div><strong>'+p.name+'</strong></div><div class="muted">'+(p.spanLabel||'')+place+'</div><div class="pill">'+(p.relFromFocus||'')+'</div>';
       card.onclick=()=>{selectedId=p.id;loadFocus(p.id)};
+      card.ondragstart=()=>{draggedId=p.id;card.style.opacity='0.6'};
+      card.ondragend=()=>{card.style.opacity='1'};
+      card.ondragover=e=>{e.preventDefault();card.classList.add('drag-over')};
+      card.ondragleave=()=>card.classList.remove('drag-over');
+      card.ondrop=async e=>{
+        e.preventDefault(); card.classList.remove('drag-over');
+        if(!draggedId||draggedId===p.id) return;
+        const d=await api('/api/links','POST',{sourceId:draggedId,targetId:p.id,relation:'child'});
+        if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Linked member via drag & drop')}
+      };
       tier.appendChild(card);
     });
     wrap.appendChild(tier); return wrap;
@@ -693,12 +834,18 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
     document.getElementById('authPanel').style.display='none';
     document.getElementById('app').style.display='block';
     document.getElementById('privacyChk').checked=Boolean(st.livingPrivacy);
+    const ab=st.autoBackup||{};
+    document.getElementById('autoBackupChk').checked=ab.enabled!==false;
+    document.getElementById('autoInterval').value=ab.intervalSeconds||120;
+    document.getElementById('syncStatus').textContent='v'+st.version+' • synced '+new Date().toLocaleTimeString();
     const w=document.getElementById('warn'); w.textContent=st.storageWarning||''; w.style.display=st.storageWarning?'block':'none';
-    const sel=document.getElementById('focusSelect'); sel.innerHTML='';
-    (st.people||[]).forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' ('+(p.spanLabel||'')+')';if(p.id===st.focusId)o.selected=true;sel.appendChild(o)});
-    const ps=document.getElementById('parentSelect'), ss=document.getElementById('spouseSelect');
-    ps.innerHTML='<option value="">+ Add Parent…</option>'; ss.innerHTML='<option value="">+ Add Spouse…</option>';
-    (st.people||[]).forEach(p=>{const o1=document.createElement('option');o1.value=p.id;o1.textContent=p.name;ps.appendChild(o1);const o2=o1.cloneNode(true);ss.appendChild(o2)});
+    const sel=document.getElementById('focusSelect'), lSrc=document.getElementById('linkSrc'), lDst=document.getElementById('linkDst');
+    sel.innerHTML=''; lSrc.innerHTML=''; lDst.innerHTML='';
+    (st.people||[]).forEach(p=>{
+      const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' ('+(p.spanLabel||'')+')';if(p.id===st.focusId)o.selected=true;sel.appendChild(o);
+      const oA=document.createElement('option');oA.value=p.id;oA.textContent=p.name;lSrc.appendChild(oA);
+      const oB=document.createElement('option');oB.value=p.id;oB.textContent=p.name;lDst.appendChild(oB);
+    });
     const per=st.perspective||{};
     document.getElementById('focusName').textContent=(per.focus&&per.focus.name)||'';
     const canvas=document.getElementById('treeCanvas'); canvas.innerHTML='';
@@ -717,28 +864,53 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
     (st.people||[]).filter(p=>!(p.sources&&p.sources.length)).slice(0,10).forEach(p=>{const d=document.createElement('div');d.className='muted';d.textContent='Hint: Add a source citation for '+p.name;hb.appendChild(d)});
     (st.duplicates||[]).forEach(dp=>{const d=document.createElement('div');d.className='warn';d.textContent='Possible duplicate: '+dp.name+' ('+dp.a+' / '+dp.b+')';hb.appendChild(d)});
     const sb=document.getElementById('snapshotsBox'); sb.innerHTML='';
-    (st.snapshots||[]).forEach(sn=>{const d=document.createElement('div');d.className='muted';d.textContent=sn.name+' ('+Math.round(sn.sizeBytes/1024)+' KB)';sb.appendChild(d)});
+    (st.snapshots||[]).forEach(sn=>{const d=document.createElement('div');d.className='muted';d.textContent='['+sn.kind+'] '+sn.name+' ('+Math.round(sn.sizeBytes/1024)+' KB)';sb.appendChild(d)});
     loadFocus(selectedId||st.focusId);
     renderViews();
   }
+  async function refreshSync(quiet){
+    const gens=document.getElementById('genSelect').value||'3';
+    const d=await api('/api/state?focusId='+encodeURIComponent(selectedId||(st&&st.focusId)||'')+'&generations='+encodeURIComponent(gens));
+    if(d&&d.ok){st=d.snapshot;cacheLocal(st);render();if(!quiet)showToast('Synced with server')}
+  }
   async function boot(){
+    const cached=readCache();
+    if(cached&&cached.snapshot){st=cached.snapshot;render();document.getElementById('syncStatus').textContent='cached local copy'}
     const s=await api('/api/auth/status');
     document.getElementById('authBtn').textContent=s.hasUsers?'PIN Login':'Create Account';
-    if(tok){const d=await api('/api/state');if(d.ok){st=d.snapshot;render();return}}
+    if(tok){await refreshSync(true);return}
     document.getElementById('authForm').onsubmit=async e=>{
       e.preventDefault();
       const d=await api(s.hasUsers?'/api/auth/login':'/api/auth/setup','POST',{username:document.getElementById('u').value.trim(),pin:document.getElementById('p').value.trim()});
-      if(d.ok){tok=d.token;localStorage.setItem(K,tok);st=d.snapshot;render()}else alert(d.error||'Auth failed');
+      if(d.ok){tok=d.token;localStorage.setItem(K,tok);st=d.snapshot;cacheLocal(st);render()}else alert(d.error||'Auth failed');
     };
   }
+  document.querySelectorAll('.drop-zone').forEach(z=>{
+    z.ondragover=e=>{e.preventDefault();z.classList.add('over')};
+    z.ondragleave=()=>z.classList.remove('over');
+    z.ondrop=async e=>{
+      e.preventDefault();z.classList.remove('over');
+      if(!draggedId)return;
+      const rel=z.getAttribute('data-rel');
+      const anchor=selectedId||st.focusId;
+      const d=await api('/api/links','POST',{sourceId:draggedId,targetId:anchor,relation:rel});
+      if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Linked as '+rel)}
+    };
+  });
+  document.getElementById('applyLinkBtn').onclick=async()=>{
+    const d=await api('/api/links','POST',{sourceId:document.getElementById('linkSrc').value,targetId:document.getElementById('linkDst').value,relation:document.getElementById('linkRel').value});
+    if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Relationship updated')}
+  };
+  document.getElementById('syncBtn').onclick=()=>refreshSync(false);
   document.getElementById('tabTree').onclick=()=>{activeView='tree';renderViews()};
   document.getElementById('tabTimeline').onclick=()=>{activeView='timeline';renderViews()};
   document.getElementById('tabTools').onclick=()=>{activeView='tools';renderViews()};
   document.getElementById('searchInput').oninput=()=>render();
-  document.getElementById('genSelect').onchange=async e=>{const d=await api('/api/state?focusId='+encodeURIComponent(selectedId||st.focusId)+'&generations='+encodeURIComponent(e.target.value));if(d.ok){st=d.snapshot;render()}};
-  document.getElementById('focusSelect').onchange=async e=>{const d=await api('/api/state?focusId='+encodeURIComponent(e.target.value)+'&generations='+encodeURIComponent(document.getElementById('genSelect').value));if(d.ok){st=d.snapshot;selectedId=e.target.value;render()}};
-  document.getElementById('myTreeBtn').onclick=async()=>{const d=await api('/api/state');if(d.ok){st=d.snapshot;selectedId=st.user.personId||'';render()}};
-  document.getElementById('privacyChk').onchange=async e=>{const d=await api('/api/settings','PATCH',{livingPrivacy:e.target.checked});if(d.ok){st=d.snapshot;render()}};
+  document.getElementById('genSelect').onchange=()=>refreshSync(true);
+  document.getElementById('focusSelect').onchange=async e=>{selectedId=e.target.value;await refreshSync(true)};
+  document.getElementById('myTreeBtn').onclick=async()=>{selectedId='';await refreshSync(true)};
+  document.getElementById('privacyChk').onchange=async e=>{const d=await api('/api/settings','PATCH',{livingPrivacy:e.target.checked});if(d.ok){st=d.snapshot;cacheLocal(st);render()}};
+  document.getElementById('saveAutoBtn').onclick=async()=>{const d=await api('/api/settings','PATCH',{autoBackup:{enabled:document.getElementById('autoBackupChk').checked,intervalSeconds:Number(document.getElementById('autoInterval').value)||120}});if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Auto backup settings saved')}};
   document.getElementById('photoFile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{pendingPhoto=String(r.result||'');};r.readAsDataURL(f)};
   document.getElementById('addFieldBtn').onclick=()=>{const l=document.getElementById('fieldLabel').value.trim(),v=document.getElementById('fieldValue').value.trim();if(!l||!v)return;draftFields.push({id:Date.now().toString(36),category:document.getElementById('catInput').value.trim()||'Profile',label:l,value:v});document.getElementById('fieldLabel').value='';document.getElementById('fieldValue').value='';render()};
   document.getElementById('addEventBtn').onclick=()=>{const t=document.getElementById('evType').value.trim();if(!t)return;draftEvents.push({id:Date.now().toString(36),type:t,year:document.getElementById('evYear').value.trim(),place:document.getElementById('evPlace').value.trim()});document.getElementById('evType').value='';document.getElementById('evYear').value='';document.getElementById('evPlace').value='';render()};
@@ -753,25 +925,27 @@ button.ghost{background:var(--card);color:var(--text);border:1px solid var(--bor
       photoUrl:pendingPhoto,
       birth:{yearFrom:Number(document.getElementById('bFrom').value)||null,yearTo:Number(document.getElementById('bTo').value)||Number(document.getElementById('bFrom').value)||null,place:document.getElementById('bPlace').value.trim(),circa:document.getElementById('bCirca').checked,unknown:!document.getElementById('bFrom').value},
       death:{living:document.getElementById('dLiving').checked,yearFrom:Number(document.getElementById('dFrom').value)||null,yearTo:Number(document.getElementById('dTo').value)||Number(document.getElementById('dFrom').value)||null,place:document.getElementById('dPlace').value.trim(),circa:document.getElementById('dCirca').checked,unknown:!document.getElementById('dFrom').value},
-      addParentId:document.getElementById('parentSelect').value||'',
-      addSpouseId:document.getElementById('spouseSelect').value||'',
-      profile:draftFields,
-      events:draftEvents,
-      sources:draftSources,
-      notes:document.getElementById('pNotes').value
+      profile:draftFields, events:draftEvents, sources:draftSources, notes:document.getElementById('pNotes').value
     };
     const d=await api('/api/people/'+encodeURIComponent(id),'PATCH',body);
-    if(d.ok){st=d.snapshot;render()}
+    if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Saved & backed up')}
   };
   document.getElementById('newPersonForm').onsubmit=async e=>{
     e.preventDefault();
     const d=await api('/api/people','POST',{name:document.getElementById('npName').value.trim(),birthYear:Number(document.getElementById('npBirth').value)||null,relation:document.getElementById('npRel').value,anchorId:selectedId||st.focusId});
-    if(d.ok){st=d.snapshot;selectedId=d.createdId||selectedId;document.getElementById('npName').value='';document.getElementById('npBirth').value='';render()}
+    if(d.ok){st=d.snapshot;selectedId=d.createdId||selectedId;cacheLocal(st);document.getElementById('npName').value='';document.getElementById('npBirth').value='';render();showToast('Relative added')}
   };
-  document.getElementById('linkMeBtn').onclick=async()=>{const d=await api('/api/me/link','POST',{personId:selectedId||st.focusId});if(d.ok){st=d.snapshot;render()}};
-  document.getElementById('snapBtn').onclick=async()=>{const d=await api('/api/backups/snapshot','POST',{});if(d.ok){st=d.snapshot;alert('Snapshot saved ('+st.snapshots.length+')')}};
+  document.getElementById('linkMeBtn').onclick=async()=>{const d=await api('/api/me/link','POST',{personId:selectedId||st.focusId});if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Linked to your login')}}};
+  document.getElementById('snapBtn').onclick=async()=>{const d=await api('/api/backups/snapshot','POST',{});if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Manual snapshot saved')}}};
   document.getElementById('gedBtn').onclick=async()=>{const ged=await api('/api/export/gedcom');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ged],{type:'text/plain'}));a.download='sedhai-lineage.ged';a.click()};
   document.getElementById('jsonBtn').onclick=async()=>{const d=await api('/api/export/json');if(!d.ok)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d.tree,null,2)],{type:'application/json'}));a.download='sedhai-lineage.json';a.click()};
+  document.getElementById('importFile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{importedPayload=JSON.parse(String(r.result||'{}'))};r.readAsText(f)};
+  document.getElementById('importBtn').onclick=async()=>{
+    if(!importedPayload){alert('Choose a JSON file first');return}
+    const d=await api('/api/import/json','POST',{tree:importedPayload,mode:document.getElementById('importMode').value});
+    if(d.ok){st=d.snapshot;cacheLocal(st);render();showToast('Imported JSON tree')}
+  };
+  setInterval(()=>{if(tok)refreshSync(true)},25000);
   boot();
 })();</script></body></html>`;
 
@@ -817,8 +991,21 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "PATCH" && url.pathname === "/api/settings") {
     const body = await parseBody(req).catch(() => ({}));
     if (body.livingPrivacy !== undefined) tree.livingPrivacy = Boolean(body.livingPrivacy);
+    if (body.autoBackup && typeof body.autoBackup === "object") {
+      tree.autoBackup = Object.assign({}, tree.autoBackup, {
+        enabled: body.autoBackup.enabled !== undefined ? Boolean(body.autoBackup.enabled) : tree.autoBackup.enabled,
+        intervalSeconds: Math.max(15, Math.min(3600, Number(body.autoBackup.intervalSeconds || tree.autoBackup.intervalSeconds || 120)))
+      });
+    }
     saveTree(tree, false);
     return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+  }
+  if (req.method === "POST" && url.pathname === "/api/links") {
+    const body = await parseBody(req).catch(() => ({}));
+    const ok = linkMembersManual(String(body.sourceId || ""), String(body.targetId || ""), String(body.relation || ""));
+    if (!ok) return sendJson(res, 400, { ok: false, error: "Invalid link" });
+    saveTree(tree, false);
+    return sendJson(res, 200, { ok: true, snapshot: snapshot(user, user.personId) });
   }
   if (req.method === "POST" && url.pathname === "/api/me/link") {
     const body = await parseBody(req).catch(() => ({}));
@@ -866,20 +1053,12 @@ const server = http.createServer(async (req, res) => {
     if (Array.isArray(body.events)) person.events = body.events;
     if (Array.isArray(body.sources)) person.sources = body.sources;
     if (typeof body.notes === "string") person.notes = body.notes.slice(0, 6000);
-    if (body.addParentId && body.addParentId !== person.id) {
-      person.parents = Array.from(new Set((person.parents || []).concat(body.addParentId)));
-    }
-    if (body.addSpouseId && body.addSpouseId !== person.id) {
-      person.spouses = Array.from(new Set((person.spouses || []).concat(body.addSpouseId)));
-      const sp = tree.people.find((p) => p.id === body.addSpouseId);
-      if (sp) sp.spouses = Array.from(new Set((sp.spouses || []).concat(person.id)));
-    }
     saveTree(tree, false);
     return sendJson(res, 200, { ok: true, snapshot: snapshot(user, person.id) });
   }
   if (req.method === "POST" && url.pathname === "/api/backups/snapshot") {
-    writeSnapshot(tree);
-    return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+    const filename = writeSnapshot(tree, false);
+    return sendJson(res, 200, { ok: true, filename, snapshot: snapshot(user) });
   }
   if (req.method === "GET" && url.pathname === "/api/export/json") {
     const exported = Object.assign({}, tree, { sessions: {} });
@@ -887,6 +1066,17 @@ const server = http.createServer(async (req, res) => {
       exported.people = exported.people.map((p) => (p.death && p.death.living) ? Object.assign({}, p, { notes: "", profile: [] }) : p);
     }
     return sendJson(res, 200, { ok: true, tree: exported });
+  }
+  if (req.method === "POST" && url.pathname === "/api/import/json") {
+    const body = await parseBody(req).catch(() => ({}));
+    const payload = body.tree || body.backup || body;
+    if (!payload || !Array.isArray(payload.people)) {
+      return sendJson(res, 400, { ok: false, error: "Invalid tree JSON" });
+    }
+    writeSnapshot(tree, false);
+    mergeImportedTree(payload, body.mode === "replace" ? "replace" : "merge");
+    saveTree(tree, true);
+    return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
   }
   if (req.method === "GET" && url.pathname === "/api/export/gedcom") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
@@ -896,6 +1086,10 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
   res.end(CLIENT_HTML);
 });
+
+setInterval(() => {
+  if (STORAGE.writable) maybeAutoBackup(tree, false);
+}, 30000);
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`Sedhai Lineage (${APP_VERSION}) listening on http://0.0.0.0:${PORT}`);
