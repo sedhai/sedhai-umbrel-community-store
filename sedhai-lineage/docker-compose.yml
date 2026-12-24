@@ -4,11 +4,11 @@ services:
     container_name: sedhai-lineage
     restart: unless-stopped
     environment:
-      PORT: "3860"
+      PORT: "3865"
       DATA_DIR: "/app/data"
       ASSETS_DIR: "/app/assets"
     ports:
-      - "3860:3860"
+      - "3865:3865"
     volumes:
       - "${APP_DATA_DIR}/data:/app/data"
       - "${APP_DATA_DIR}/assets:/app/assets"
