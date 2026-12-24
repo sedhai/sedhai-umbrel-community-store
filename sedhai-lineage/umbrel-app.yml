@@ -1,0 +1,20 @@
+manifestVersion: 2.0
+id: sedhai-lineage
+name: Sedhai Lineage
+category: Utilities
+version: "1.0.0"
+tagline: Photo family tree maker with logged-in perspective, year ranges & custom profiles
+description: >-
+  Self-hosted family tree maker with per-user centered photo trees, birth/death
+  years or ranges, extensible profile categories, photo attachments, snapshots,
+  and JSON/GEDCOM export.
+developer: Sedhai
+website: https://sedhai.com
+dependencies: []
+repo: https://github.com/sedhai/sedhai-umbrel-community-store
+support: https://github.com/sedhai/sedhai-umbrel-community-store/issues
+port: 3860
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
