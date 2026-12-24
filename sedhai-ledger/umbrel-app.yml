@@ -2,11 +2,11 @@ manifestVersion: 2.0
 id: sedhai-ledger
 name: Sedhai Ledger
 category: Utilities
-version: "1.0.2"
-tagline: Simple family notes and multi-store shopping list with sale prices and purchase dates
+version: "1.6.0"
+tagline: Family shopping lists, store/location tags, PIN PWA auto-login, shared checklists & backups
 description: >-
-  Keep a calm family shopping list grouped by store (including items sold at multiple stores),
-  record sale prices, track when items were last bought, and share quick household notes.
+  Full-upgrade family shopping list and notes app with atomic JSON storage, automatic backup fallback,
+  multi-store and location filtering, shared live checklists, repurchase history, and PWA offline sync.
 developer: Sedhai
 website: https://sedhai.com
 dependencies: []
