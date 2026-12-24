@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/sedhai/sedhai-ledger:latest
+    image: ghcr.io/sedhai/sedhai-ledger:v1.9.0
     container_name: sedhai-ledger
     restart: unless-stopped
     environment:
