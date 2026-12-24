@@ -2,11 +2,11 @@ manifestVersion: 2.0
 id: sedhai-ledger
 name: Sedhai Ledger
 category: Utilities
-version: "1.7.1"
-tagline: Family shopping lists, store/location tags, PIN PWA auto-login, recovery & backups
+version: "2.0.0"
+tagline: Everyday shopping, per-event notes, instant search, PIN PWA auto-login & recovery
 description: >-
-  Full-upgrade family shopping list and notes app with atomic JSON storage, multi-format data
-  retrieval, rolling server snapshots, JSON/CSV export, shared checklists, and PWA offline sync.
+  Revamped family shopping list and notes app with everyday shopping + per-event notes,
+  cross-data search, atomic JSON persistence, rolling snapshots, shared checklists, and SSE sync.
 developer: Sedhai
 website: https://sedhai.com
 dependencies: []
