@@ -14,7 +14,7 @@ website: https://sedhai.com
 dependencies: []
 repo: https://github.com/sedhai/sedhai-umbrel-community-store
 support: https://github.com/sedhai/sedhai-umbrel-community-store/issues
-port: 3860
+port: 3865
 gallery: []
 path: ""
 defaultUsername: ""
