@@ -2,12 +2,13 @@ manifestVersion: 2.0
 id: sedhai-lineage
 name: Sedhai Lineage
 category: Utilities
-version: "3.0.0"
-tagline: Photo family tree maker with auto backup, in-browser sync, drag-and-drop linking & JSON/GEDCOM
+version: "5.0.0"
+tagline: Multi-family lineage, governance, audit log, cloud sync & print-ready pedigree
 description: >-
-  Self-hosted family tree maker v3.0.0 with automatic server snapshots, in-browser
-  local cache & sync refresh, drag-and-drop and manual relationship linking,
-  per-user perspective trees, custom profile categories, and JSON/GEDCOM 5.5.1 export.
+  Sedhai Lineage v5.0.0: multi-family lineage suite with default browser + server
+  storage, Google Sheets / S3 / WebDAV backups, admin-gated imports and massive-change
+  approvals, contributor audit logs with one-click spam rollback, and compact
+  print-ready pedigree sheets.
 developer: Sedhai
 website: https://sedhai.com
 dependencies: []
