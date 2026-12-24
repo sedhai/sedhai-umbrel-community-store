@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v1.3.0";
+const APP_VERSION = "v1.5.0";
 const PORT = Number(process.env.PORT || 3855);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "assets");
@@ -47,45 +47,15 @@ function defaultLedger() {
     version: 1,
     users: [],
     sessions: {},
-    sheetConfig: {
-      webhookUrl: "",
-      importCsvUrl: "",
-      autoPush: false,
-      lastSheetSyncAt: null,
-      lastSheetStatus: "Not synced"
-    },
+    shares: {}, // shareToken -> { listId, createdAt }
     lists: [
-      { id: "list-main", name: "Weekly Groceries" },
-      { id: "list-pantry", name: "Pantry & Bulk" }
+      { id: "list-default", name: "Everyday Shopping", kind: "list", location: "", isDefault: true },
+      { id: "list-event-1", name: "Weekend Gathering", kind: "event", location: "", isDefault: false }
     ],
     stores: ["Woolworths", "Coles", "Aldi", "Costco", "Chemist"],
-    tags: ["Organic", "Sale", "Kids", "Frozen", "Urgent"],
-    catalog: [
-      { name: "Olive Oil", variant: "1L Cold-Pressed", stores: ["Woolworths", "Coles"], tags: ["Sale"] },
-      { name: "Milk", variant: "Full Cream 2L", stores: ["Woolworths", "Aldi"], tags: ["Kids"] }
-    ],
-    items: [
-      {
-        id: "seed-1",
-        listId: "list-main",
-        name: "Olive Oil",
-        variant: "1L Cold-Pressed",
-        stores: ["Woolworths", "Coles"],
-        tags: ["Sale"],
-        qty: "",
-        regularPrice: null,
-        salePrice: 12.5,
-        onSale: true,
-        note: "",
-        imageData: "",
-        bought: false,
-        lastBoughtAt: null,
-        lastBoughtStore: null,
-        lastBoughtBy: null
-      }
-    ],
+    locations: ["Berowra", "Hornsby", "Online"],
+    items: [],
     history: [],
-    notes: [],
     updatedAt: new Date().toISOString()
   };
 }
@@ -95,18 +65,18 @@ function loadLedger() {
     if (fs.existsSync(LEDGER_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(LEDGER_FILE, "utf8"));
       const base = defaultLedger();
+      const lists = Array.isArray(parsed.lists) && parsed.lists.length ? parsed.lists : base.lists;
+      if (!lists.some((l) => l.isDefault)) lists[0].isDefault = true;
       return Object.assign(base, parsed, {
         version: Number(parsed.version || 1),
         users: Array.isArray(parsed.users) ? parsed.users : [],
         sessions: parsed.sessions && typeof parsed.sessions === "object" ? parsed.sessions : {},
-        sheetConfig: Object.assign(base.sheetConfig, parsed.sheetConfig || {}),
-        lists: Array.isArray(parsed.lists) && parsed.lists.length ? parsed.lists : base.lists,
+        shares: parsed.shares && typeof parsed.shares === "object" ? parsed.shares : {},
+        lists,
         stores: Array.isArray(parsed.stores) && parsed.stores.length ? parsed.stores : base.stores,
-        tags: Array.isArray(parsed.tags) && parsed.tags.length ? parsed.tags : base.tags,
-        catalog: Array.isArray(parsed.catalog) ? parsed.catalog : base.catalog,
+        locations: Array.isArray(parsed.locations) && parsed.locations.length ? parsed.locations : base.locations,
         items: Array.isArray(parsed.items) ? parsed.items : [],
         history: Array.isArray(parsed.history) ? parsed.history : [],
-        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
         updatedAt: parsed.updatedAt || new Date().toISOString()
       });
     }
@@ -118,6 +88,19 @@ function loadLedger() {
 
 let ledger = loadLedger();
 const sseClients = new Set();
+
+function getDefaultListId() {
+  const def = ledger.lists.find((l) => l.isDefault) || ledger.lists[0];
+  return def ? def.id : "list-default";
+}
+
+function getOrCreateShareToken(listId) {
+  const existing = Object.entries(ledger.shares).find(([, v]) => v && v.listId === listId);
+  if (existing) return existing[0];
+  const token = crypto.randomBytes(8).toString("hex");
+  ledger.shares[token] = { listId, createdAt: new Date().toISOString() };
+  return token;
+}
 
 function saveLedger() {
   ledger.version += 1;
@@ -136,195 +119,23 @@ function broadcastSync() {
   }
 }
 
-function normalizeList(val, limit = 32) {
-  const arr = Array.isArray(val) ? val : String(val || "").split(/[;,|]/);
-  return Array.from(new Set(arr.map((s) => String(s || "").trim().slice(0, limit)).filter(Boolean)));
-}
-
-function sanitizeImageData(img) {
-  const str = String(img || "").trim();
-  if (!str) return "";
-  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(str)) return "";
-  if (str.length > 360000) return "";
-  return str;
-}
-
-function upsertCatalogEntry(name, variant, stores, tags) {
-  const cleanName = String(name || "").trim().slice(0, 80);
-  const cleanVar = String(variant || "").trim().slice(0, 60);
-  if (!cleanName) return;
-  const idx = ledger.catalog.findIndex(
-    (c) => c.name.toLowerCase() === cleanName.toLowerCase() && (c.variant || "").toLowerCase() === cleanVar.toLowerCase()
-  );
-  const entry = {
-    name: cleanName,
-    variant: cleanVar,
-    stores: normalizeList(stores),
-    tags: normalizeList(tags),
-    usedAt: new Date().toISOString()
-  };
-  if (idx >= 0) ledger.catalog[idx] = Object.assign({}, ledger.catalog[idx], entry);
-  else ledger.catalog.unshift(entry);
-  ledger.catalog = ledger.catalog.slice(0, 250);
-}
-
-function computeCadence() {
-  const grouped = new Map();
-  const ordered = ledger.history
-    .slice()
-    .sort((a, b) => new Date(a.boughtAt).getTime() - new Date(b.boughtAt).getTime());
-
-  ordered.forEach((h) => {
-    const key = `${String(h.name || "").trim().toLowerCase()}|${String(h.variant || "").trim().toLowerCase()}`;
-    if (!key || key === "|") return;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(h);
-  });
-
-  const out = {};
-  grouped.forEach((list, key) => {
-    const last = list[list.length - 1];
-    const prev = list.length >= 2 ? list[list.length - 2] : null;
-    let avgDays = null;
-    if (list.length >= 2) {
-      let gap = 0;
-      for (let i = 1; i < list.length; i++) {
-        gap += Math.max(0, new Date(list[i].boughtAt).getTime() - new Date(list[i - 1].boughtAt).getTime());
-      }
-      avgDays = Math.max(1, Math.round(gap / (list.length - 1) / 86400000));
-    }
-    out[key] = {
-      count: list.length,
-      avgDays,
-      lastBoughtAt: last.boughtAt,
-      lastBoughtBy: last.boughtBy || "Family",
-      lastStore: last.store || "General",
-      prevBoughtAt: prev ? prev.boughtAt : null,
-      estNextAt: avgDays ? new Date(new Date(last.boughtAt).getTime() + avgDays * 86400000).toISOString() : null
-    };
-  });
-  return out;
-}
-
 function snapshot(user) {
+  const shareMap = {};
+  ledger.lists.forEach((l) => {
+    shareMap[l.id] = getOrCreateShareToken(l.id);
+  });
   return {
     version: ledger.version,
     updatedAt: ledger.updatedAt,
+    defaultListId: getDefaultListId(),
     user: { id: user.id, username: user.username, role: user.role },
-    users: ledger.users.map((u) => ({ id: u.id, username: u.username, role: u.role })),
-    sheetConfig: ledger.sheetConfig,
     lists: ledger.lists,
+    shares: shareMap,
     stores: ledger.stores,
-    tags: ledger.tags,
-    catalog: ledger.catalog.slice(0, 250),
+    locations: ledger.locations,
     items: ledger.items,
-    history: ledger.history.slice(0, 300),
-    notes: ledger.notes,
-    cadence: computeCadence()
+    history: ledger.history.slice(0, 250)
   };
-}
-
-function parseCsvRows(text) {
-  const rows = [];
-  let row = [];
-  let field = "";
-  let inQuotes = false;
-  const src = String(text || "").replace(/^\uFEFF/, "");
-
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (inQuotes) {
-      if (ch === '"' && src[i + 1] === '"') { field += '"'; i++; }
-      else if (ch === '"') { inQuotes = false; }
-      else { field += ch; }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(field.trim()); field = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && src[i + 1] === "\n") i++;
-      row.push(field.trim());
-      if (row.some((c) => c !== "")) rows.push(row);
-      row = []; field = "";
-    } else {
-      field += ch;
-    }
-  }
-  if (field !== "" || row.length) {
-    row.push(field.trim());
-    if (row.some((c) => c !== "")) rows.push(row);
-  }
-  return rows;
-}
-
-function addEntriesToLedger(entries, defaultListId, username) {
-  let added = 0;
-  entries.forEach((e) => {
-    const name = String(e.name || "").trim().slice(0, 80);
-    if (!name) return;
-    const listId = String(e.listId || defaultListId || (ledger.lists[0] && ledger.lists[0].id) || "list-main");
-    const variant = String(e.variant || "").trim().slice(0, 60);
-    const stores = normalizeList(e.stores);
-    const tags = normalizeList(e.tags);
-    const effectiveStores = stores.length ? stores : [(ledger.stores[0] || "General")];
-    effectiveStores.forEach((s) => { if (!ledger.stores.some((x) => x.toLowerCase() === s.toLowerCase())) ledger.stores.push(s); });
-    tags.forEach((t) => { if (!ledger.tags.some((x) => x.toLowerCase() === t.toLowerCase())) ledger.tags.push(t); });
-    const saleNum = e.salePrice === null || e.salePrice === undefined || e.salePrice === "" || Number.isNaN(Number(e.salePrice))
-      ? null
-      : Number(e.salePrice);
-    const prev = ledger.history.find((h) => h.name.toLowerCase() === name.toLowerCase());
-    ledger.items.unshift({
-      id: crypto.randomUUID().slice(0, 8),
-      listId,
-      name,
-      variant,
-      stores: effectiveStores,
-      tags,
-      qty: String(e.qty || "").trim().slice(0, 20),
-      regularPrice: null,
-      salePrice: saleNum,
-      onSale: saleNum !== null,
-      note: String(e.note || "").trim().slice(0, 140),
-      imageData: sanitizeImageData(e.imageData),
-      bought: false,
-      lastBoughtAt: prev ? prev.boughtAt : null,
-      lastBoughtStore: prev ? prev.store : null,
-      lastBoughtBy: prev ? prev.boughtBy : null
-    });
-    upsertCatalogEntry(name, variant, effectiveStores, tags);
-    added += 1;
-  });
-  return added;
-}
-
-async function pushToGoogleSheet(action, extra = {}) {
-  const url = String(ledger.sheetConfig.webhookUrl || "").trim();
-  if (!url || !/^https?:\/\//i.test(url)) return { ok: false, error: "No webhook URL configured." };
-  const payload = Object.assign({
-    source: "sedhai-ledger",
-    action,
-    version: ledger.version,
-    updatedAt: ledger.updatedAt,
-    items: ledger.items.slice(0, 300),
-    history: ledger.history.slice(0, 300)
-  }, extra);
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(7000)
-    });
-    ledger.sheetConfig.lastSheetSyncAt = new Date().toISOString();
-    ledger.sheetConfig.lastSheetStatus = res.ok ? `OK (${res.status})` : `HTTP ${res.status}`;
-    saveLedger();
-    return { ok: res.ok, status: res.status };
-  } catch (err) {
-    ledger.sheetConfig.lastSheetSyncAt = new Date().toISOString();
-    ledger.sheetConfig.lastSheetStatus = `Error: ${err.message}`;
-    saveLedger();
-    return { ok: false, error: err.message };
-  }
 }
 
 function getAuthedUser(req, url) {
@@ -336,6 +147,11 @@ function getAuthedUser(req, url) {
   if (!user) return null;
   sess.lastSeenAt = new Date().toISOString();
   return user;
+}
+
+function normalizeList(val, limit = 32) {
+  const arr = Array.isArray(val) ? val : String(val || "").split(",");
+  return Array.from(new Set(arr.map((s) => String(s || "").trim().slice(0, limit)).filter(Boolean)));
 }
 
 function parseBody(req) {
@@ -385,285 +201,300 @@ const PWA_MANIFEST = JSON.stringify({
 });
 
 const SERVICE_WORKER = [
-  "const CACHE = 'sedhai-ledger-v1_3';",
+  "const CACHE = 'sedhai-ledger-v1_5';",
   "self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/assets/icon.svg'])).then(() => self.skipWaiting())));",
   "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));",
   "self.addEventListener('fetch', (e) => {",
   "  if (e.request.method !== 'GET') return;",
   "  const u = new URL(e.request.url);",
-  "  if (u.pathname.startsWith('/api/')) return;",
-  "  e.respondWith(fetch(e.request).then((res) => { const c = res.clone(); caches.open(CACHE).then((k) => k.put('/', c)); return res; }).catch(() => caches.match('/') || caches.match(e.request)));",
+  "  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/s/')) return;",
+  "  e.respondWith(fetch(e.request).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('/', copy)); return res; }).catch(() => caches.match('/') || caches.match(e.request)));",
   "});"
 ].join("\n");
+
+function buildShareHtml(shareToken, listObj) {
+  const safeName = String(listObj.name || "Shared Shopping List").replace(/[<>&"]/g, "");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${safeName} — note.sedhai.com</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <style>
+    :root { --bg:#0b1110; --surface:#131c1a; --surface2:#1b2724; --border:rgba(255,255,255,0.12); --text:#f3f7f5; --muted:#95a7a1; --mint:#34d399; --gold:#fbbf24; --sky:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    header { position:sticky; top:0; background:rgba(11,17,16,0.92); backdrop-filter:blur(10px); border-bottom:1px solid var(--border); padding:14px 18px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+    .wrap { max-width:760px; margin:0 auto; padding:20px 16px 56px; }
+    .panel { background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:14px; }
+    .row { display:flex; align-items:center; gap:12px; padding:11px 12px; border-radius:12px; margin-bottom:8px; background:var(--surface2); border:1px solid var(--border); cursor:pointer; }
+    .row.bought { background:rgba(16,185,129,0.14); border-color:rgba(52,211,153,0.45); opacity:0.85; }
+    .row.bought .name { text-decoration:line-through; color:#a7f3d0; }
+    .chk { width:22px; height:22px; border-radius:7px; border:2px solid var(--mint); display:flex; align-items:center; justify-content:center; font-weight:900; color:#05261b; background:transparent; flex-shrink:0; }
+    .row.bought .chk { background:var(--mint); }
+    .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:#0d1413; color:var(--muted); border:1px solid var(--border); }
+    .pill.sale { color:var(--gold); border-color:rgba(251,191,36,0.4); }
+    .pill.loc { color:var(--sky); }
+    .meta { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div style="font-size:11px;color:var(--mint);font-weight:700">note.sedhai.com • Shared Checklist</div>
+      <h1 id="listTitle" style="margin:2px 0 0;font-size:20px">${safeName}</h1>
+    </div>
+    <div id="progressPill" class="pill">0 / 0 checked</div>
+  </header>
+  <main class="wrap">
+    <div id="listBox" class="panel"></div>
+  </main>
+  <script>
+    (function () {
+      const token = ${JSON.stringify(shareToken)};
+      async function load() {
+        const r = await fetch('/api/share/' + encodeURIComponent(token));
+        const d = await r.json();
+        if (!d || !d.ok) return;
+        document.getElementById('listTitle').textContent = d.list.name;
+        const items = d.items || [];
+        const boughtCount = items.filter(function (i) { return i.bought; }).length;
+        document.getElementById('progressPill').textContent = boughtCount + ' / ' + items.length + ' checked';
+        const box = document.getElementById('listBox');
+        box.innerHTML = '';
+        if (!items.length) { box.innerHTML = '<div style="color:var(--muted);padding:8px">No items in this list.</div>'; return; }
+        items.forEach(function (item) {
+          const row = document.createElement('div');
+          row.className = 'row' + (item.bought ? ' bought' : '');
+          const chk = document.createElement('div');
+          chk.className = 'chk';
+          chk.textContent = item.bought ? '✓' : '';
+          const body = document.createElement('div');
+          body.style.flex = '1';
+          const name = document.createElement('div');
+          name.className = 'name';
+          name.style.fontWeight = '700';
+          name.textContent = item.name + (item.variant ? ' (' + item.variant + ')' : '');
+          const meta = document.createElement('div');
+          meta.className = 'meta';
+          (item.stores || []).forEach(function (s) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = s; meta.appendChild(p); });
+          if (item.location) { const p = document.createElement('span'); p.className = 'pill loc'; p.textContent = '📍 ' + item.location; meta.appendChild(p); }
+          if (item.onSale && item.salePrice != null) { const p = document.createElement('span'); p.className = 'pill sale'; p.textContent = 'Sale $' + Number(item.salePrice).toFixed(2); meta.appendChild(p); }
+          body.appendChild(name); body.appendChild(meta);
+          row.appendChild(chk); row.appendChild(body);
+          row.onclick = async function () {
+            await fetch('/api/share/' + encodeURIComponent(token) + '/toggle/' + encodeURIComponent(item.id), { method: 'POST' });
+            load();
+          };
+          box.appendChild(row);
+        });
+      }
+      load();
+      setInterval(load, 8000);
+    })();
+  </script>
+</body>
+</html>`;
+}
 
 function buildClientHtml() {
   const clientScript = [
     "(function () {",
     "  'use strict';",
     "  const TOKEN_KEY = 'sedhai_ledger_token';",
-    "  const CACHE_KEY = 'sedhai_ledger_cache_v1_3';",
-    "  const QUEUE_KEY = 'sedhai_ledger_queue_v1_3';",
+    "  const CACHE_KEY = 'sedhai_ledger_cache_v1_5';",
+    "  const QUEUE_KEY = 'sedhai_ledger_queue_v1_5';",
     "  let token = '';",
-    "  let state = { lists: [], stores: [], tags: [], catalog: [], items: [], history: [], notes: [], cadence: {}, users: [], user: null, sheetConfig: {}, updatedAt: '' };",
-    "  let activeListId = '';",
+    "  let state = { lists: [], shares: {}, stores: [], locations: [], items: [], history: [], user: null, defaultListId: '', updatedAt: '' };",
+    "  let filterList = 'ALL';",
+    "  let filterStore = 'ALL';",
+    "  let filterLocation = 'ALL';",
+    "  let showBought = true;",
     "  let activeTab = 'shopping';",
-    "  let selectedIds = new Set();",
-    "  let pendingImageData = '';",
-    "  let es = null; let poll = null; let flushing = false;",
+    "  let es = null, poll = null, flushing = false;",
     "",
     "  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});",
     "",
     "  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }",
     "  function fmtMoney(v) { return (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '' : '$' + Number(v).toFixed(2); }",
-    "  function fmtTime(iso) { if (!iso) return 'Never'; const d = new Date(iso); if (Number.isNaN(d.getTime())) return String(iso); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' }); }",
-    "  function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove('show'); }, 2400); }",
-    "",
+    "  function fmtTime(iso) { if (!iso) return '—'; const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }",
+    "  function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove('show'); }, 2200); }",
     "  function loadQueue() { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch (e) { return []; } }",
-    "  function saveQueue(q) { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch (e) {} updateSyncStatus(); }",
-    "  function enqueueOp(url, method, body) { const q = loadQueue(); q.push({ url: url, method: method, body: body }); saveQueue(q); }",
+    "  function saveQueue(q) { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch (e) {} updateSyncPill(); }",
+    "  function enqueue(url, method, body) { const q = loadQueue(); q.push({ url: url, method: method, body: body }); saveQueue(q); }",
     "",
-    "  function updateSyncStatus(label) {",
-    "    const pill = document.getElementById('syncStatusPill'); const timeEl = document.getElementById('lastSyncTime'); const q = loadQueue();",
-    "    if (!pill || !timeEl) return;",
-    "    if (label) pill.textContent = label;",
-    "    else if (!navigator.onLine) { pill.textContent = 'Offline (' + q.length + ')'; pill.className = 'pill warn'; }",
-    "    else if (q.length > 0) { pill.textContent = 'Queued (' + q.length + ')'; pill.className = 'pill warn'; }",
-    "    else { pill.textContent = 'Synced'; pill.className = 'pill ok'; }",
-    "    timeEl.textContent = state.updatedAt ? ('Synced ' + fmtTime(state.updatedAt)) : 'Synced —';",
+    "  function shareUrlForList(listId) {",
+    "    const tok = (state.shares && state.shares[listId]) || '';",
+    "    const base = (document.getElementById('shareDomainInput').value.trim() || window.location.origin).replace(/\\/+$/, '');",
+    "    return tok ? (base + '/s/' + tok) : base;",
+    "  }",
+    "",
+    "  function updateSyncPill(label) {",
+    "    const q = loadQueue(); const pill = document.getElementById('syncPill'); if (!pill) return;",
+    "    if (label) { pill.textContent = label; } else if (!navigator.onLine) { pill.textContent = 'Offline (' + q.length + ')'; pill.className = 'pill warn'; } else if (q.length) { pill.textContent = 'Queued (' + q.length + ')'; pill.className = 'pill warn'; } else { pill.textContent = 'Synced ' + fmtTime(state.updatedAt); pill.className = 'pill ok'; }",
     "  }",
     "",
     "  async function api(url, method, body) {",
-    "    const headers = { 'Content-Type': 'application/json' };",
-    "    if (token) headers['x-session-token'] = token;",
-    "    const r = await fetch(url, { method: method || 'GET', headers: headers, body: body ? JSON.stringify(body) : undefined });",
+    "    const h = { 'Content-Type': 'application/json' }; if (token) h['x-session-token'] = token;",
+    "    const r = await fetch(url, { method: method || 'GET', headers: h, body: body ? JSON.stringify(body) : undefined });",
     "    return r.json();",
     "  }",
     "  function saveCache() { try { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); } catch (e) {} }",
     "  function loadCache() { try { const r = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); if (r && Array.isArray(r.items)) state = r; } catch (e) {} }",
     "",
     "  async function flushQueue() {",
-    "    if (flushing || !navigator.onLine || !token) return;",
-    "    const q = loadQueue(); if (!q.length) return;",
-    "    flushing = true; updateSyncStatus('Syncing…');",
-    "    const rem = [];",
-    "    for (let i = 0; i < q.length; i++) {",
-    "      try { const d = await api(q[i].url, q[i].method, q[i].body); if (d && d.ok && d.snapshot) { state = d.snapshot; saveCache(); } else if (d && d.unauthorized) rem.push(q[i]); }",
-    "      catch (e) { rem.push(q[i]); }",
-    "    }",
+    "    if (flushing || !navigator.onLine || !token) return; const q = loadQueue(); if (!q.length) return;",
+    "    flushing = true; updateSyncPill('Syncing…'); const rem = [];",
+    "    for (let i = 0; i < q.length; i++) { try { const d = await api(q[i].url, q[i].method, q[i].body); if (d && d.ok && d.snapshot) { state = d.snapshot; saveCache(); } else rem.push(q[i]); } catch (e) { rem.push(q[i]); } }",
     "    saveQueue(rem); flushing = false; await refreshState(false);",
     "  }",
     "",
     "  async function mutate(url, method, body, optFn) {",
-    "    if (optFn) optFn(); saveCache(); renderAll();",
-    "    if (!navigator.onLine) { enqueueOp(url, method, body); toast('Queued offline'); return { ok: true }; }",
-    "    try {",
-    "      updateSyncStatus('Syncing…'); const d = await api(url, method, body);",
-    "      if (d && d.ok && d.snapshot) { state = d.snapshot; saveCache(); updateSyncStatus(); renderAll(); return d; }",
-    "      if (d && d.unauthorized) { showAuth(false); return d; }",
-    "      toast((d && d.error) || 'Error'); return d;",
-    "    } catch (e) { enqueueOp(url, method, body); toast('Queued offline'); return { ok: true }; }",
+    "    if (optFn) optFn(); saveCache(); render();",
+    "    if (!navigator.onLine) { enqueue(url, method, body); toast('Saved offline'); return; }",
+    "    try { updateSyncPill('Syncing…'); const d = await api(url, method, body); if (d && d.ok && d.snapshot) { state = d.snapshot; saveCache(); updateSyncPill(); render(); } else if (d && d.unauthorized) showAuth(false); } catch (e) { enqueue(url, method, body); toast('Queued'); }",
     "  }",
     "",
-    "  function startAutoSync() {",
-    "    if (es) { try { es.close(); } catch (e) {} es = null; }",
-    "    clearInterval(poll);",
-    "    if (!token) return;",
-    "    if (window.EventSource) {",
-    "      es = new EventSource('/api/stream?token=' + encodeURIComponent(token));",
-    "      es.addEventListener('sync', function () { refreshState(false); });",
-    "      es.onerror = function () { updateSyncStatus('Reconnecting…'); };",
-    "    }",
+    "  function startSync() {",
+    "    if (es) { try { es.close(); } catch (e) {} es = null; } clearInterval(poll);",
+    "    if (!token || !window.EventSource) return;",
+    "    es = new EventSource('/api/stream?token=' + encodeURIComponent(token));",
+    "    es.addEventListener('sync', function () { refreshState(false); });",
     "    poll = setInterval(function () { if (navigator.onLine) { flushQueue(); refreshState(false); } }, 15000);",
     "  }",
     "",
     "  function showAuth(isSetup) {",
     "    if (es) { try { es.close(); } catch (e) {} es = null; }",
-    "    document.getElementById('appShell').style.display = 'none';",
-    "    document.getElementById('authGate').style.display = 'flex';",
-    "    document.getElementById('setupCard').style.display = isSetup ? 'block' : 'none';",
-    "    document.getElementById('loginCard').style.display = isSetup ? 'none' : 'block';",
+    "    document.getElementById('appShell').style.display = 'none'; document.getElementById('authGate').style.display = 'flex';",
+    "    document.getElementById('setupCard').style.display = isSetup ? 'block' : 'none'; document.getElementById('loginCard').style.display = isSetup ? 'none' : 'block';",
     "  }",
     "",
     "  async function refreshState(showToast) {",
     "    if (!token) return;",
-    "    try {",
-    "      const d = await api('/api/state');",
-    "      if (d && d.ok) { state = d.snapshot; if (!activeListId && state.lists.length) activeListId = state.lists[0].id; saveCache(); updateSyncStatus(); renderAll(); if (showToast) toast('Synced'); }",
-    "      else if (d && d.unauthorized) showAuth(false);",
-    "    } catch (e) { loadCache(); updateSyncStatus(); renderAll(); }",
+    "    try { const d = await api('/api/state'); if (d && d.ok) { state = d.snapshot; saveCache(); updateSyncPill(); render(); if (showToast) toast('Synced'); } else if (d && d.unauthorized) showAuth(false); } catch (e) { loadCache(); updateSyncPill(); render(); }",
     "  }",
     "",
-    "  function renderListsBar() {",
-    "    const box = document.getElementById('listsBar'); box.innerHTML = '';",
-    "    (state.lists || []).forEach(function (l) {",
-    "      const b = el('button', 'list-pill' + (l.id === activeListId ? ' active' : ''), l.name);",
-    "      b.type = 'button'; b.onclick = function () { activeListId = l.id; selectedIds.clear(); renderAll(); }; box.appendChild(b);",
+    "  function listById(id) { return (state.lists || []).find(function (l) { return l.id === id; }) || { id: 'list-default', name: 'Default', location: '' }; }",
+    "",
+    "  function renderSelects() {",
+    "    const sel = document.getElementById('targetListSelect'); const prev = sel.value || state.defaultListId;",
+    "    sel.innerHTML = '';",
+    "    (state.lists || []).forEach(function (l) { const o = document.createElement('option'); o.value = l.id; o.textContent = (l.kind === 'event' ? '🎉 ' : '🛒 ') + l.name + (l.isDefault ? ' (Default)' : ''); sel.appendChild(o); });",
+    "    if ((state.lists || []).some(function (l) { return l.id === prev; })) sel.value = prev;",
+    "  }",
+    "",
+    "  function renderFilters() {",
+    "    const lBox = document.getElementById('listFilterPills'); lBox.innerHTML = '';",
+    "    const allL = el('button', 'pill-btn' + (filterList === 'ALL' ? ' active' : ''), 'All Lists'); allL.type = 'button'; allL.onclick = function () { filterList = 'ALL'; render(); }; lBox.appendChild(allL);",
+    "    (state.lists || []).forEach(function (l) { const b = el('button', 'pill-btn' + (filterList === l.id ? ' active' : ''), l.name); b.type = 'button'; b.onclick = function () { filterList = l.id; render(); }; lBox.appendChild(b); });",
+    "",
+    "    const sBox = document.getElementById('storeFilterPills'); sBox.innerHTML = '';",
+    "    const allS = el('button', 'pill-btn' + (filterStore === 'ALL' ? ' active' : ''), 'All Stores'); allS.type = 'button'; allS.onclick = function () { filterStore = 'ALL'; render(); }; sBox.appendChild(allS);",
+    "    (state.stores || []).forEach(function (s) { const b = el('button', 'pill-btn' + (filterStore === s ? ' active' : ''), s); b.type = 'button'; b.onclick = function () { filterStore = s; render(); }; sBox.appendChild(b); });",
+    "",
+    "    const locBox = document.getElementById('locationFilterPills'); locBox.innerHTML = '';",
+    "    const allLoc = el('button', 'pill-btn' + (filterLocation === 'ALL' ? ' active' : ''), 'All Locations'); allLoc.type = 'button'; allLoc.onclick = function () { filterLocation = 'ALL'; render(); }; locBox.appendChild(allLoc);",
+    "    (state.locations || []).forEach(function (loc) { const b = el('button', 'pill-btn' + (filterLocation === loc ? ' active' : ''), '📍 ' + loc); b.type = 'button'; b.onclick = function () { filterLocation = loc; render(); }; locBox.appendChild(b); });",
+    "  }",
+    "",
+    "  function renderShoppingView() {",
+    "    const box = document.getElementById('shoppingList'); box.innerHTML = '';",
+    "    const scoped = (state.items || []).filter(function (i) {",
+    "      if (filterList !== 'ALL' && i.listId !== filterList) return false;",
+    "      if (filterStore !== 'ALL' && (i.stores || []).indexOf(filterStore) < 0) return false;",
+    "      const lObj = listById(i.listId); const loc = i.location || lObj.location || '';",
+    "      if (filterLocation !== 'ALL' && loc !== filterLocation) return false;",
+    "      return true;",
     "    });",
-    "  }",
+    "    const boughtCount = scoped.filter(function (i) { return i.bought; }).length;",
+    "    document.getElementById('progressSummary').textContent = (scoped.length - boughtCount) + ' to buy • ' + boughtCount + ' bought';",
+    "    const visible = scoped.filter(function (i) { return showBought ? true : !i.bought; });",
+    "    if (!visible.length) { box.appendChild(el('div', 'empty', 'No items in this view.')); return; }",
     "",
-    "  function renderCheckboxes() {",
-    "    const sBox = document.getElementById('storeCheckboxes'); sBox.innerHTML = '';",
-    "    (state.stores || []).forEach(function (st) { const lbl = el('label', 'mini-check'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = st; lbl.appendChild(cb); lbl.appendChild(el('span', null, st)); sBox.appendChild(lbl); });",
-    "    const tBox = document.getElementById('tagCheckboxes'); tBox.innerHTML = '';",
-    "    (state.tags || []).forEach(function (tg) { const lbl = el('label', 'mini-check'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = tg; lbl.appendChild(cb); lbl.appendChild(el('span', null, tg)); tBox.appendChild(lbl); });",
-    "    const bs = document.getElementById('bulkStoreSelect'); bs.innerHTML = '<option value=\"\">Add Shop…</option>';",
-    "    (state.stores || []).forEach(function (st) { const o = document.createElement('option'); o.value = st; o.textContent = st; bs.appendChild(o); });",
-    "    const bt = document.getElementById('bulkTagSelect'); bt.innerHTML = '<option value=\"\">Add Tag…</option>';",
-    "    (state.tags || []).forEach(function (tg) { const o = document.createElement('option'); o.value = tg; o.textContent = tg; bt.appendChild(o); });",
-    "  }",
+    "    visible.forEach(function (item) {",
+    "      const row = el('div', 'item-row' + (item.bought ? ' state-bought' : (item.onSale && item.salePrice != null ? ' state-sale' : '')));",
+    "      const chk = el('button', 'chk-btn' + (item.bought ? ' checked' : ''), item.bought ? '✓' : ''); chk.type = 'button';",
+    "      chk.onclick = function () { mutate('/api/items/' + item.id + '/toggle', 'POST', {}, function () { item.bought = !item.bought; }); };",
+    "      row.appendChild(chk);",
     "",
-    "  function renderCatalogChips() {",
-    "    const q = (document.getElementById('itemName').value || '').trim().toLowerCase();",
-    "    const box = document.getElementById('catalogChips'); box.innerHTML = '';",
-    "    (state.catalog || []).filter(function (c) { return !q || (c.name + ' ' + (c.variant || '')).toLowerCase().indexOf(q) >= 0; }).slice(0, 8).forEach(function (c) {",
-    "      const chip = el('button', 'chip', c.name + (c.variant ? ' • ' + c.variant : '')); chip.type = 'button';",
-    "      chip.onclick = function () { document.getElementById('itemName').value = c.name; document.getElementById('itemVariant').value = c.variant || ''; };",
-    "      box.appendChild(chip);",
-    "    });",
-    "  }",
-    "",
-    "  function renderItems() {",
-    "    const box = document.getElementById('itemsList'); box.innerHTML = '';",
-    "    const lid = activeListId || (state.lists[0] && state.lists[0].id) || 'list-main';",
-    "    const items = (state.items || []).filter(function (i) { return !i.bought && (i.listId || 'list-main') === lid; });",
-    "    if (!items.length) { box.appendChild(el('div', 'empty', 'No items in this list yet.')); return; }",
-    "    const cad = state.cadence || {};",
-    "    items.forEach(function (item) {",
-    "      const row = el('div', 'item-row');",
-    "      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = selectedIds.has(item.id);",
-    "      cb.onchange = function () { if (cb.checked) selectedIds.add(item.id); else selectedIds.delete(item.id); renderBulkBar(); };",
-    "      row.appendChild(cb);",
-    "      if (item.imageData) { const img = document.createElement('img'); img.src = item.imageData; img.className = 'thumb'; img.alt = item.name; row.appendChild(img); }",
-    "      const main = el('div', 'item-main');",
-    "      const top = el('div', 'item-top'); top.appendChild(el('strong', null, item.name));",
-    "      if (item.variant) top.appendChild(el('span', 'variant-pill', item.variant));",
-    "      if (item.onSale && item.salePrice != null) top.appendChild(el('span', 'sale-pill', 'Sale ' + fmtMoney(item.salePrice)));",
+    "      const main = el('div', 'row-main');",
+    "      const top = el('div', 'row-top');",
+    "      top.appendChild(el('strong', 'item-name', item.name));",
+    "      if (item.variant) top.appendChild(el('span', 'badge', item.variant));",
+    "      if (item.bought) top.appendChild(el('span', 'badge done', '✓ Bought'));",
+    "      else if (item.onSale && item.salePrice != null) top.appendChild(el('span', 'badge sale', 'Sale ' + fmtMoney(item.salePrice)));",
+    "      const lObj = listById(item.listId);",
+    "      top.appendChild(el('span', 'badge list', lObj.name));",
+    "      const loc = item.location || lObj.location;",
+    "      if (loc) top.appendChild(el('span', 'badge loc', '📍 ' + loc));",
     "      main.appendChild(top);",
-    "      const pills = el('div', 'pills');",
-    "      (item.stores || []).forEach(function (s) { pills.appendChild(el('span', 'tag-pill store', s)); });",
-    "      (item.tags || []).forEach(function (t) { pills.appendChild(el('span', 'tag-pill', '#' + t)); });",
-    "      const c = cad[(item.name || '').toLowerCase() + '|' + (item.variant || '').toLowerCase()];",
-    "      if (c) pills.appendChild(el('span', 'muted-sm', 'Last: ' + fmtTime(c.lastBoughtAt) + ' (' + c.lastBoughtBy + ')' + (c.prevBoughtAt ? (' • Prev: ' + fmtTime(c.prevBoughtAt)) : '') + (c.avgDays ? (' • ~' + c.avgDays + 'd') : '')));",
-    "      main.appendChild(pills); row.appendChild(main);",
-    "      const buyBtn = el('button', 'green sm', 'Bought'); buyBtn.type = 'button';",
-    "      buyBtn.onclick = function () { mutate('/api/items/' + item.id + '/buy', 'POST', { store: (item.stores && item.stores[0]) || 'General' }); };",
-    "      row.appendChild(buyBtn); box.appendChild(row);",
-    "    });",
-    "  }",
     "",
-    "  function renderHistory() {",
-    "    const box = document.getElementById('historyList'); box.innerHTML = '';",
-    "    const hist = state.history || [];",
-    "    if (!hist.length) { box.appendChild(el('div', 'empty', 'No purchases recorded yet.')); return; }",
-    "    hist.forEach(function (h) {",
-    "      const row = el('div', 'item-row'); const main = el('div', 'item-main');",
-    "      main.appendChild(el('strong', null, h.name + (h.variant ? ' (' + h.variant + ')' : '')));",
-    "      main.appendChild(el('div', 'muted-sm', 'By ' + (h.boughtBy || 'Family') + ' • ' + (h.store || 'General') + ' • ' + fmtTime(h.boughtAt) + (h.salePrice ? (' • Sale ' + fmtMoney(h.salePrice)) : '')));",
+    "      const tagsLine = el('div', 'store-tags');",
+    "      (item.stores || []).forEach(function (st) {",
+    "        const tag = el('button', 'store-tag', st + ' ×'); tag.type = 'button';",
+    "        tag.onclick = function () { mutate('/api/items/' + item.id + '/stores', 'DELETE', { store: st }, function () { item.stores = (item.stores || []).filter(function (x) { return x !== st; }); }); };",
+    "        tagsLine.appendChild(tag);",
+    "      });",
+    "      const addSel = document.createElement('select'); addSel.className = 'tiny-sel';",
+    "      const ph = document.createElement('option'); ph.value = ''; ph.textContent = '+ Store'; addSel.appendChild(ph);",
+    "      (state.stores || []).filter(function (s) { return (item.stores || []).indexOf(s) < 0; }).forEach(function (s) { const o = document.createElement('option'); o.value = s; o.textContent = s; addSel.appendChild(o); });",
+    "      addSel.onchange = function () { if (!addSel.value) return; const st = addSel.value; mutate('/api/items/' + item.id + '/stores', 'POST', { store: st }, function () { item.stores = (item.stores || []).concat([st]); }); };",
+    "      tagsLine.appendChild(addSel);",
+    "      main.appendChild(tagsLine);",
     "      row.appendChild(main); box.appendChild(row);",
     "    });",
     "  }",
     "",
-    "  function renderBulkBar() {",
-    "    const bar = document.getElementById('bulkBar');",
-    "    document.getElementById('bulkCount').textContent = selectedIds.size + ' selected';",
-    "    bar.style.display = selectedIds.size > 0 ? 'flex' : 'none';",
-    "  }",
-    "",
-    "  function renderSheetConfig() {",
-    "    const cfg = state.sheetConfig || {};",
-    "    document.getElementById('sheetWebhook').value = cfg.webhookUrl || '';",
-    "    document.getElementById('sheetCsvUrl').value = cfg.importCsvUrl || '';",
-    "    document.getElementById('sheetAutoPush').checked = Boolean(cfg.autoPush);",
-    "    document.getElementById('sheetStatusLine').textContent = 'Status: ' + (cfg.lastSheetStatus || 'Not synced') + (cfg.lastSheetSyncAt ? (' • ' + fmtTime(cfg.lastSheetSyncAt)) : '');",
-    "  }",
-    "",
-    "  function renderAll() {",
-    "    document.getElementById('authGate').style.display = 'none';",
-    "    document.getElementById('appShell').style.display = 'block';",
-    "    if (state.user) document.getElementById('userPill').textContent = '👤 ' + state.user.username;",
-    "    ['shopping', 'history', 'bulk', 'sheet'].forEach(function (t) {",
-    "      document.getElementById('view_' + t).style.display = activeTab === t ? 'block' : 'none';",
-    "      document.getElementById('tab_' + t).className = 'tab' + (activeTab === t ? ' active' : '');",
+    "  function renderListsEditor() {",
+    "    const box = document.getElementById('listsEditorBox'); box.innerHTML = '';",
+    "    (state.lists || []).forEach(function (l) {",
+    "      const row = el('div', 'row');",
+    "      const nameInp = document.createElement('input'); nameInp.value = l.name; nameInp.style.flex = '1';",
+    "      const locInp = document.createElement('input'); locInp.value = l.location || ''; locInp.placeholder = 'Location'; locInp.style.width = '120px';",
+    "      const saveB = el('button', 'ghost sm', 'Save'); saveB.type = 'button'; saveB.onclick = function () { mutate('/api/lists/' + l.id, 'PATCH', { name: nameInp.value.trim() || l.name, location: locInp.value.trim() }); };",
+    "      const shareB = el('button', 'sm', 'Share Link'); shareB.type = 'button'; shareB.onclick = function () { const u = shareUrlForList(l.id); navigator.clipboard?.writeText(u); toast('Copied ' + u); };",
+    "      const openB = el('a', 'ghost sm link-btn', 'Open'); openB.href = '/s/' + ((state.shares && state.shares[l.id]) || ''); openB.target = '_blank'; openB.rel = 'noopener';",
+    "      const defB = el('button', l.isDefault ? 'green sm' : 'ghost sm', l.isDefault ? 'Default' : 'Set Default'); defB.type = 'button'; defB.onclick = function () { mutate('/api/lists/' + l.id + '/default', 'POST', {}); };",
+    "      row.appendChild(nameInp); row.appendChild(locInp); row.appendChild(saveB); row.appendChild(shareB); row.appendChild(openB); row.appendChild(defB); box.appendChild(row);",
     "    });",
-    "    renderListsBar(); renderCheckboxes(); renderCatalogChips(); renderItems(); renderHistory(); renderBulkBar(); renderSheetConfig(); updateSyncStatus();",
     "  }",
     "",
-    "  document.getElementById('itemImage').onchange = function (e) {",
-    "    const f = e.target.files && e.target.files[0]; if (!f) { pendingImageData = ''; return; }",
-    "    const rd = new FileReader(); rd.onload = function () {",
-    "      const img = new Image(); img.onload = function () {",
-    "        const s = Math.min(1, 260 / Math.max(img.width || 1, img.height || 1));",
-    "        const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(img.width * s)); cv.height = Math.max(1, Math.round(img.height * s));",
-    "        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);",
-    "        pendingImageData = cv.toDataURL('image/jpeg', 0.7); document.getElementById('imgPreviewName').textContent = 'Photo attached';",
-    "      }; img.src = rd.result;",
-    "    }; rd.readAsDataURL(f);",
-    "  };",
-    "  document.getElementById('itemName').oninput = renderCatalogChips;",
+    "  function render() {",
+    "    document.getElementById('authGate').style.display = 'none'; document.getElementById('appShell').style.display = 'block';",
+    "    if (state.user) document.getElementById('userPill').textContent = '👤 ' + state.user.username;",
+    "    document.getElementById('view_shopping').style.display = activeTab === 'shopping' ? 'block' : 'none';",
+    "    document.getElementById('view_lists').style.display = activeTab === 'lists' ? 'block' : 'none';",
+    "    document.getElementById('tab_shopping').className = 'tab' + (activeTab === 'shopping' ? ' active' : '');",
+    "    document.getElementById('tab_lists').className = 'tab' + (activeTab === 'lists' ? ' active' : '');",
+    "    renderSelects(); renderFilters(); renderShoppingView(); renderListsEditor(); updateSyncPill();",
+    "  }",
     "",
-    "  document.getElementById('addItemForm').onsubmit = async function (e) {",
+    "  document.getElementById('quickAddForm').onsubmit = async function (e) {",
     "    e.preventDefault(); const name = document.getElementById('itemName').value.trim(); if (!name) return;",
-    "    const stores = Array.from(document.querySelectorAll('#storeCheckboxes input:checked')).map(function (c) { return c.value; });",
-    "    const tags = Array.from(document.querySelectorAll('#tagCheckboxes input:checked')).map(function (c) { return c.value; });",
-    "    const saleRaw = document.getElementById('itemSale').value.trim();",
-    "    await mutate('/api/items', 'POST', { listId: activeListId || 'list-main', name: name, variant: document.getElementById('itemVariant').value.trim(), stores: stores, tags: tags, salePrice: saleRaw === '' ? null : Number(saleRaw), imageData: pendingImageData });",
-    "    ['itemName', 'itemVariant', 'itemSale'].forEach(function (id) { document.getElementById(id).value = ''; });",
-    "    document.getElementById('itemImage').value = ''; pendingImageData = ''; document.getElementById('imgPreviewName').textContent = '';",
+    "    const stores = String(document.getElementById('itemStores').value || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);",
+    "    const saleRaw = document.getElementById('itemSale').value.trim(); const salePrice = saleRaw === '' ? null : Number(saleRaw);",
+    "    const payload = { listId: document.getElementById('targetListSelect').value || state.defaultListId, name: name, variant: document.getElementById('itemVariant').value.trim(), location: document.getElementById('itemLocation').value.trim(), stores: stores, salePrice: salePrice };",
+    "    await mutate('/api/items', 'POST', payload, function () { state.items.unshift(Object.assign({ id: 'tmp_' + Date.now(), bought: false, onSale: salePrice !== null }, payload)); });",
+    "    ['itemName', 'itemVariant', 'itemSale', 'itemStores', 'itemLocation'].forEach(function (id) { document.getElementById(id).value = ''; });",
     "  };",
-    "",
-    "  document.getElementById('createListBtn').onclick = async function () {",
-    "    const inp = document.getElementById('newListName'); const name = inp.value.trim(); if (!name) return;",
-    "    const d = await mutate('/api/lists', 'POST', { name: name });",
-    "    if (d && d.snapshot && d.snapshot.lists) activeListId = d.snapshot.lists[d.snapshot.lists.length - 1].id; inp.value = '';",
+    "  document.getElementById('shareActiveBtn').onclick = function () {",
+    "    const lid = filterList !== 'ALL' ? filterList : (document.getElementById('targetListSelect').value || state.defaultListId);",
+    "    const u = shareUrlForList(lid); navigator.clipboard?.writeText(u); toast('Copied ' + u);",
     "  };",
-    "",
-    "  document.getElementById('bulkLinesForm').onsubmit = async function (e) {",
-    "    e.preventDefault(); const lines = document.getElementById('bulkLinesInput').value.trim(); if (!lines) return;",
-    "    const d = await mutate('/api/items/bulk-lines', 'POST', { listId: activeListId || 'list-main', text: lines });",
-    "    if (d && d.ok) { document.getElementById('bulkLinesInput').value = ''; activeTab = 'shopping'; toast('Bulk items added'); }",
-    "  };",
-    "",
-    "  document.getElementById('bulkApplyBtn').onclick = function () {",
-    "    const ids = Array.from(selectedIds); if (!ids.length) return;",
-    "    const st = document.getElementById('bulkStoreSelect').value; const tg = document.getElementById('bulkTagSelect').value; const ct = document.getElementById('bulkCustomTag').value.trim();",
-    "    const tags = [tg, ct].filter(Boolean); if (!st && !tags.length) return toast('Pick a shop or tag');",
-    "    mutate('/api/items/bulk', 'POST', { ids: ids, addStores: st ? [st] : [], addTags: tags });",
-    "    document.getElementById('bulkCustomTag').value = ''; selectedIds.clear();",
-    "  };",
-    "  document.getElementById('bulkBuyBtn').onclick = function () { const ids = Array.from(selectedIds); if (!ids.length) return; mutate('/api/items/bulk', 'POST', { ids: ids, markBought: true }); selectedIds.clear(); };",
-    "  document.getElementById('bulkClearBtn').onclick = function () { selectedIds.clear(); renderBulkBar(); renderItems(); };",
-    "",
-    "  document.getElementById('saveSheetCfgBtn').onclick = async function () {",
-    "    const d = await api('/api/sheet/config', 'POST', { webhookUrl: document.getElementById('sheetWebhook').value.trim(), importCsvUrl: document.getElementById('sheetCsvUrl').value.trim(), autoPush: document.getElementById('sheetAutoPush').checked });",
-    "    if (d && d.ok) { state = d.snapshot; saveCache(); renderSheetConfig(); toast('Sheet settings saved'); }",
-    "  };",
-    "  document.getElementById('pushSheetBtn').onclick = async function () {",
-    "    const d = await api('/api/sheet/sync', 'POST', {});",
-    "    if (d && d.ok) { state = d.snapshot; saveCache(); renderSheetConfig(); toast('Pushed to Google Sheet'); } else toast((d && d.error) || 'Sync failed');",
-    "  };",
-    "  document.getElementById('importCsvBtn').onclick = async function () {",
-    "    const csvText = document.getElementById('sheetCsvText').value.trim();",
-    "    const csvUrl = document.getElementById('sheetCsvUrl').value.trim();",
-    "    const d = await api('/api/sheet/import', 'POST', { listId: activeListId || 'list-main', csvText: csvText, csvUrl: csvUrl });",
-    "    if (d && d.ok) { state = d.snapshot; saveCache(); document.getElementById('sheetCsvText').value = ''; activeTab = 'shopping'; renderAll(); toast('Imported ' + (d.imported || 0) + ' items'); } else toast((d && d.error) || 'Import failed');",
-    "  };",
-    "",
-    "  document.getElementById('setupForm').onsubmit = async function (e) { e.preventDefault(); const d = await api('/api/auth/setup', 'POST', { username: document.getElementById('setupUser').value.trim(), pin: document.getElementById('setupPin').value.trim() }); if (d && d.ok) { token = d.token; localStorage.setItem(TOKEN_KEY, token); state = d.snapshot; activeListId = state.lists[0].id; saveCache(); startAutoSync(); renderAll(); } else toast(d.error || 'Setup failed'); };",
-    "  document.getElementById('loginForm').onsubmit = async function (e) { e.preventDefault(); const d = await api('/api/auth/login', 'POST', { username: document.getElementById('loginUser').value.trim(), pin: document.getElementById('loginPin').value.trim() }); if (d && d.ok) { token = d.token; localStorage.setItem(TOKEN_KEY, token); state = d.snapshot; activeListId = state.lists[0].id; saveCache(); startAutoSync(); renderAll(); } else toast(d.error || 'Invalid PIN'); };",
-    "  document.getElementById('syncBtn').onclick = function () { flushQueue().then(function () { refreshState(true); }); };",
+    "  document.getElementById('toggleBoughtBtn').onclick = function () { showBought = !showBought; document.getElementById('toggleBoughtBtn').textContent = showBought ? 'Hide Bought' : 'Show Bought'; renderShoppingView(); };",
+    "  document.getElementById('newListForm').onsubmit = async function (e) { e.preventDefault(); const name = document.getElementById('newListName').value.trim(); if (!name) return; await mutate('/api/lists', 'POST', { name: name, location: document.getElementById('newListLoc').value.trim(), makeDefault: document.getElementById('newListDefault').checked }); document.getElementById('newListName').value = ''; document.getElementById('newListLoc').value = ''; document.getElementById('newListDefault').checked = false; activeTab = 'shopping'; };",
+    "  document.getElementById('setupForm').onsubmit = async function (e) { e.preventDefault(); const d = await api('/api/auth/setup', 'POST', { username: document.getElementById('setupUser').value.trim(), pin: document.getElementById('setupPin').value.trim() }); if (d && d.ok) { token = d.token; localStorage.setItem(TOKEN_KEY, token); state = d.snapshot; saveCache(); startSync(); render(); } else toast(d.error || 'Setup failed'); };",
+    "  document.getElementById('loginForm').onsubmit = async function (e) { e.preventDefault(); const d = await api('/api/auth/login', 'POST', { username: document.getElementById('loginUser').value.trim(), pin: document.getElementById('loginPin').value.trim() }); if (d && d.ok) { token = d.token; localStorage.setItem(TOKEN_KEY, token); state = d.snapshot; saveCache(); startSync(); render(); } else toast(d.error || 'Invalid PIN'); };",
     "  document.getElementById('lockBtn').onclick = function () { localStorage.removeItem(TOKEN_KEY); token = ''; showAuth(false); };",
-    "  ['shopping', 'history', 'bulk', 'sheet'].forEach(function (t) { document.getElementById('tab_' + t).onclick = function () { activeTab = t; renderAll(); }; });",
-    "  window.addEventListener('online', function () { updateSyncStatus(); flushQueue(); });",
-    "  window.addEventListener('offline', function () { updateSyncStatus(); });",
+    "  document.getElementById('syncBtn').onclick = function () { flushQueue().then(function () { refreshState(true); }); };",
+    "  document.getElementById('tab_shopping').onclick = function () { activeTab = 'shopping'; render(); };",
+    "  document.getElementById('tab_lists').onclick = function () { activeTab = 'lists'; render(); };",
+    "  window.addEventListener('online', function () { updateSyncPill(); flushQueue(); }); window.addEventListener('offline', function () { updateSyncPill(); });",
     "",
     "  (async function boot() {",
-    "    loadCache(); updateSyncStatus();",
-    "    const saved = localStorage.getItem(TOKEN_KEY) || '';",
-    "    if (saved) {",
-    "      token = saved;",
-    "      try { const d = await api('/api/state'); if (d && d.ok) { state = d.snapshot; activeListId = state.lists[0].id; saveCache(); startAutoSync(); flushQueue(); renderAll(); return; } } catch (e) {}",
-    "      if (state.items && state.items.length) { activeListId = activeListId || (state.lists[0] && state.lists[0].id) || 'list-main'; renderAll(); return; }",
-    "    }",
+    "    loadCache(); updateSyncPill(); const saved = localStorage.getItem(TOKEN_KEY) || '';",
+    "    if (saved) { token = saved; try { const d = await api('/api/state'); if (d && d.ok) { state = d.snapshot; saveCache(); startSync(); flushQueue(); render(); return; } } catch (e) {} if (state.items && state.items.length) { render(); return; } }",
     "    try { const st = await api('/api/auth/status'); showAuth(!(st && st.hasUsers)); } catch (e) { showAuth(false); }",
     "  })();",
     "})();"
@@ -679,46 +510,50 @@ function buildClientHtml() {
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <style>
-    :root { --bg:#0b1110; --surface:#131c1a; --surface2:#1b2724; --border:rgba(255,255,255,0.12); --text:#f3f7f5; --muted:#95a7a1; --mint:#34d399; --gold:#fbbf24; }
+    :root { --bg:#0b1110; --surface:#131c1a; --surface2:#1b2724; --border:rgba(255,255,255,0.12); --text:#f3f7f5; --muted:#95a7a1; --mint:#34d399; --gold:#fbbf24; --sky:#38bdf8; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
     header { position:sticky; top:0; z-index:10; backdrop-filter:blur(12px); background:rgba(11,17,16,0.92); border-bottom:1px solid var(--border); padding:12px 18px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
     .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; }
     .brand img { width:30px; height:30px; border-radius:8px; }
-    .sync-meta { display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
-    .pill { padding:4px 10px; border-radius:999px; background:var(--surface2); border:1px solid var(--border); font-weight:700; color:var(--text); }
-    .pill.ok { color:var(--mint); border-color:rgba(52,211,153,0.4); }
-    .pill.warn { color:var(--gold); border-color:rgba(251,191,36,0.45); }
-    .wrap { max-width:1020px; margin:0 auto; padding:18px 16px 64px; }
+    .meta { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12px; }
+    .pill { padding:4px 10px; border-radius:999px; background:var(--surface2); border:1px solid var(--border); font-weight:700; }
+    .pill.ok { color:var(--mint); } .pill.warn { color:var(--gold); }
+    .tab { background:var(--surface2); color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:6px 12px; font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+    .tab.active { background:var(--mint); color:#05261b; border-color:transparent; }
+    .wrap { max-width:980px; margin:0 auto; padding:18px 16px 64px; }
     .gate { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
-    .auth-card { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:22px; width:100%; max-width:390px; }
-    .panel { background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:15px; margin-bottom:14px; }
-    .lists-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
-    .list-pill, .tab { background:var(--surface2); color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:6px 13px; font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
-    .list-pill.active { background:var(--mint); color:#05261b; border-color:transparent; }
-    .tab.active { background:var(--gold); color:#111827; border-color:transparent; }
-    .quick-row { display:grid; grid-template-columns:2fr 1.2fr 0.8fr auto; gap:8px; }
-    @media (max-width:720px) { .quick-row { grid-template-columns:1fr 1fr; } }
-    input, select, textarea, button { font:inherit; border-radius:11px; border:1px solid var(--border); background:#0d1413; color:var(--text); padding:9px 12px; font-size:13px; }
-    button { cursor:pointer; font-weight:700; background:var(--mint); color:#05261b; border:none; }
-    button.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+    .auth-card { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:22px; width:100%; max-width:380px; }
+    .panel { background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:15px; margin-bottom:12px; }
+    .add-grid { display:grid; grid-template-columns:2fr 1.2fr 1fr 0.8fr auto; gap:8px; }
+    @media (max-width:760px) { .add-grid { grid-template-columns:1fr 1fr; } }
+    input, select, button, a.link-btn { font:inherit; border-radius:11px; border:1px solid var(--border); background:#0d1413; color:var(--text); padding:9px 12px; font-size:13px; text-decoration:none; }
+    button, a.link-btn { cursor:pointer; font-weight:700; background:var(--mint); color:#05261b; border:none; display:inline-flex; align-items:center; }
+    button.ghost, a.link-btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
     button.green { background:#10b981; color:#042419; }
-    button.sm { padding:5px 10px; font-size:12px; }
-    .opt-grid { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
-    .mini-check { display:inline-flex; gap:5px; align-items:center; padding:5px 10px; border-radius:999px; background:var(--surface2); font-size:12px; cursor:pointer; }
-    .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
-    .chip { background:var(--surface2); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:4px 10px; font-size:11.5px; }
-    .bulk-bar { display:none; gap:8px; flex-wrap:wrap; align-items:center; background:rgba(52,211,153,0.12); border:1px solid rgba(52,211,153,0.4); border-radius:14px; padding:10px 14px; margin-bottom:12px; }
-    .item-row { display:flex; gap:10px; align-items:center; padding:10px 0; border-top:1px solid rgba(255,255,255,0.08); }
-    .item-row:first-child { border-top:none; }
-    .thumb { width:44px; height:44px; border-radius:10px; object-fit:cover; border:1px solid var(--border); flex-shrink:0; }
-    .item-main { flex:1; min-width:0; }
-    .item-top, .pills { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-    .pills { margin-top:4px; }
-    .variant-pill, .tag-pill { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--surface2); color:var(--muted); }
-    .tag-pill.store { color:var(--mint); }
-    .sale-pill { font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(251,191,36,0.2); color:var(--gold); font-weight:800; }
-    .muted-sm, .empty { font-size:11.5px; color:var(--muted); }
+    button.sm, a.link-btn.sm { padding:5px 10px; font-size:12px; }
+    .pills { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+    .pill-btn { background:var(--surface2); color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:5px 11px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+    .pill-btn.active { background:var(--gold); color:#111827; border-color:transparent; }
+    .toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    .item-row { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:14px; margin-bottom:8px; background:var(--surface2); border:1px solid var(--border); }
+    .item-row.state-sale { border-color:rgba(251,191,36,0.45); background:rgba(251,191,36,0.07); }
+    .item-row.state-bought { border-color:rgba(52,211,153,0.45); background:rgba(16,185,129,0.14); }
+    .item-row.state-bought .item-name { text-decoration:line-through; color:#a7f3d0; }
+    .chk-btn { width:26px; height:26px; border-radius:8px; border:2px solid var(--mint); background:transparent; color:#05261b; justify-content:center; padding:0; flex-shrink:0; }
+    .chk-btn.checked { background:var(--mint); }
+    .row-main { flex:1; min-width:0; }
+    .row-top, .store-tags { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+    .store-tags { margin-top:6px; }
+    .store-tag { background:rgba(52,211,153,0.14); color:var(--mint); border:1px solid rgba(52,211,153,0.35); border-radius:999px; padding:2px 9px; font-size:11.5px; font-weight:700; }
+    .tiny-sel { padding:2px 8px; font-size:11.5px; border-radius:999px; }
+    .badge { font-size:11px; padding:2px 8px; border-radius:999px; background:#0d1413; color:var(--muted); }
+    .badge.sale { background:rgba(251,191,36,0.2); color:var(--gold); font-weight:800; }
+    .badge.done { background:rgba(52,211,153,0.22); color:var(--mint); font-weight:800; }
+    .badge.list { color:var(--mint); } .badge.loc { color:var(--sky); }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 0; border-top:1px solid rgba(255,255,255,0.08); }
+    .row:first-child { border-top:none; }
+    .empty { color:var(--muted); font-size:12.5px; padding:8px 0; }
     .toast { position:fixed; right:16px; bottom:16px; background:var(--surface2); border:1px solid var(--mint); border-radius:12px; padding:10px 14px; font-weight:700; opacity:0; transition:opacity 0.2s; pointer-events:none; }
     .toast.show { opacity:1; }
   </style>
@@ -726,34 +561,31 @@ function buildClientHtml() {
 <body>
   <div id="authGate" class="gate">
     <div id="setupCard" class="auth-card" style="display:none">
-      <h2 style="margin:0 0 6px">Set Up Sedhai Ledger</h2>
+      <h2 style="margin:0 0 6px">Create PIN Account</h2>
       <form id="setupForm" style="display:grid;gap:10px">
-        <input id="setupUser" required placeholder="Username" maxlength="24" />
+        <input id="setupUser" required placeholder="Your name" maxlength="24" />
         <input id="setupPin" type="password" inputmode="numeric" required placeholder="PIN (4–8 digits)" minlength="4" maxlength="8" />
-        <button type="submit">Create &amp; Enter</button>
+        <button type="submit">Create &amp; Auto-Login</button>
       </form>
     </div>
     <div id="loginCard" class="auth-card" style="display:none">
       <h2 style="margin:0 0 6px">PIN Login</h2>
       <form id="loginForm" style="display:grid;gap:10px">
-        <input id="loginUser" required placeholder="Username" maxlength="24" />
+        <input id="loginUser" required placeholder="Your name" maxlength="24" />
         <input id="loginPin" type="password" inputmode="numeric" required placeholder="PIN" minlength="4" maxlength="8" />
-        <button type="submit">Unlock &amp; Sync</button>
+        <button type="submit">Unlock &amp; Save PWA Login</button>
       </form>
     </div>
   </div>
 
   <div id="appShell" style="display:none">
     <header>
-      <div class="brand"><img src="/assets/icon.svg" alt="Sedhai Ledger" /><span>Sedhai Ledger</span></div>
-      <div class="sync-meta">
-        <span id="syncStatusPill" class="pill ok">Synced</span>
-        <span id="lastSyncTime">Synced —</span>
+      <div class="brand"><img src="/assets/icon.svg" alt="Ledger" /><span>Sedhai Ledger</span></div>
+      <div class="meta">
+        <span id="syncPill" class="pill ok">Synced</span>
         <span id="userPill" class="pill"></span>
-        <button id="tab_shopping" type="button" class="tab active">Lists</button>
-        <button id="tab_bulk" type="button" class="tab">Bulk Add</button>
-        <button id="tab_history" type="button" class="tab">History</button>
-        <button id="tab_sheet" type="button" class="tab">Google Sheet</button>
+        <button id="tab_shopping" type="button" class="tab active">Shopping View</button>
+        <button id="tab_lists" type="button" class="tab">Lists &amp; Share</button>
         <button id="syncBtn" type="button" class="ghost sm">Sync</button>
         <button id="lockBtn" type="button" class="ghost sm">Lock</button>
       </div>
@@ -761,68 +593,40 @@ function buildClientHtml() {
 
     <main class="wrap">
       <section id="view_shopping">
-        <div class="lists-bar">
-          <div id="listsBar" class="lists-bar" style="margin:0"></div>
-          <input id="newListName" placeholder="New list name…" style="width:160px" />
-          <button id="createListBtn" type="button" class="ghost sm">+ List</button>
-        </div>
-
-        <form id="addItemForm" class="panel">
-          <div class="quick-row">
-            <input id="itemName" placeholder="Item name (required)" required />
-            <input id="itemVariant" placeholder="Variant (optional)" />
-            <input id="itemSale" type="number" step="0.01" min="0" placeholder="Sale $ (opt)" />
-            <button type="submit">Add</button>
-          </div>
-          <div id="catalogChips" class="chips"></div>
-          <div class="opt-grid">
-            <div id="storeCheckboxes" class="opt-grid" style="margin:0"></div>
-            <div id="tagCheckboxes" class="opt-grid" style="margin:0"></div>
-            <label class="ghost sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
-              📷 Image <input id="itemImage" type="file" accept="image/*" capture="environment" style="display:none" />
-            </label>
-            <span id="imgPreviewName" class="muted-sm"></span>
-          </div>
+        <form id="quickAddForm" class="panel add-grid">
+          <input id="itemName" placeholder="Item to buy (required)" required />
+          <select id="targetListSelect"></select>
+          <input id="itemVariant" placeholder="Variant (opt)" />
+          <input id="itemSale" type="number" step="0.01" min="0" placeholder="Sale $ (opt)" />
+          <button type="submit">Add</button>
+          <input id="itemStores" placeholder="Stores (opt, comma-separated)" />
+          <input id="itemLocation" placeholder="Location tag (opt)" style="grid-column:span 2" />
         </form>
 
-        <div id="bulkBar" class="bulk-bar">
-          <strong id="bulkCount">0 selected</strong>
-          <select id="bulkStoreSelect"></select>
-          <select id="bulkTagSelect"></select>
-          <input id="bulkCustomTag" placeholder="New tag…" style="width:120px" />
-          <button id="bulkApplyBtn" type="button" class="sm">Apply</button>
-          <button id="bulkBuyBtn" type="button" class="green sm">Mark Bought</button>
-          <button id="bulkClearBtn" type="button" class="ghost sm">Clear</button>
-        </div>
+        <div id="listFilterPills" class="pills"></div>
+        <div id="storeFilterPills" class="pills"></div>
+        <div id="locationFilterPills" class="pills"></div>
 
-        <div id="itemsList" class="panel"></div>
-      </section>
-
-      <section id="view_bulk" style="display:none">
-        <form id="bulkLinesForm" class="panel" style="display:grid;gap:10px">
-          <h3 style="margin:0">Bulk Add Items (One Per Line)</h3>
-          <div class="muted-sm">Format: <code>Name | Variant | Store1, Store2 | Sale$ | Tag1, Tag2</code> (only Name is required)</div>
-          <textarea id="bulkLinesInput" rows="7" placeholder="Milk | Full Cream 2L | Woolworths, Aldi | | Kids&#10;Olive Oil | 1L | Coles | 12.50 | Sale&#10;Bananas"></textarea>
-          <button type="submit">Add All to Active List</button>
-        </form>
-      </section>
-
-      <section id="view_history" style="display:none"><div id="historyList" class="panel"></div></section>
-
-      <section id="view_sheet" style="display:none">
-        <div class="panel" style="display:grid;gap:10px">
-          <h3 style="margin:0">Google Sheet Sync &amp; CSV Import</h3>
-          <div id="sheetStatusLine" class="muted-sm">Status: Not synced</div>
-          <input id="sheetWebhook" placeholder="Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" />
-          <input id="sheetCsvUrl" placeholder="Published Google Sheet CSV URL (File → Share → Publish to web → CSV)" />
-          <label class="mini-check"><input id="sheetAutoPush" type="checkbox" /> Auto-push changes to webhook</label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="saveSheetCfgBtn" type="button" class="ghost">Save Settings</button>
-            <button id="pushSheetBtn" type="button">Push Now</button>
-            <button id="importCsvBtn" type="button" class="green">Import CSV / Sheet</button>
+        <div class="toolbar">
+          <strong id="progressSummary" class="pill">0 to buy • 0 bought</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <input id="shareDomainInput" value="https://note.sedhai.com" style="width:190px;padding:5px 9px;font-size:12px" />
+            <button id="shareActiveBtn" type="button" class="sm">Copy Share Link</button>
+            <button id="toggleBoughtBtn" type="button" class="ghost sm">Hide Bought</button>
           </div>
-          <textarea id="sheetCsvText" rows="6" placeholder="Optional: paste CSV rows here (name,variant,stores,sale,tags,qty,note)"></textarea>
         </div>
+
+        <div id="shoppingList" class="panel"></div>
+      </section>
+
+      <section id="view_lists" style="display:none">
+        <form id="newListForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input id="newListName" required placeholder="New list or event name…" style="flex:1;min-width:170px" />
+          <input id="newListLoc" placeholder="Location (opt)" style="width:140px" />
+          <label class="pill" style="display:flex;gap:5px;align-items:center"><input id="newListDefault" type="checkbox" /> Default</label>
+          <button type="submit">Create</button>
+        </form>
+        <div id="listsEditorBox" class="panel"></div>
       </section>
     </main>
   </div>
@@ -846,6 +650,54 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/sw.js") {
     res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/" });
     return res.end(SERVICE_WORKER);
+  }
+
+  const sharePageMatch = url.pathname.match(/^\/s\/([a-f0-9]+)$/i);
+  if (req.method === "GET" && sharePageMatch) {
+    const share = ledger.shares[sharePageMatch[1]];
+    const listObj = share ? ledger.lists.find((l) => l.id === share.listId) : null;
+    if (!share || !listObj) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      return res.end("Shared list not found");
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    return res.end(buildShareHtml(sharePageMatch[1], listObj));
+  }
+
+  const shareApiMatch = url.pathname.match(/^\/api\/share\/([a-f0-9]+)(?:\/toggle\/([a-zA-Z0-9-]+))?$/i);
+  if (shareApiMatch) {
+    const tok = shareApiMatch[1];
+    const share = ledger.shares[tok];
+    const listObj = share ? ledger.lists.find((l) => l.id === share.listId) : null;
+    if (!share || !listObj) return sendJson(res, 404, { ok: false, error: "Not found" });
+
+    if (req.method === "POST" && shareApiMatch[2]) {
+      const item = ledger.items.find((i) => i.id === shareApiMatch[2] && i.listId === listObj.id);
+      if (item) {
+        item.bought = !item.bought;
+        if (item.bought) {
+          ledger.history.unshift({
+            id: crypto.randomUUID().slice(0, 8),
+            listId: item.listId,
+            name: item.name,
+            variant: item.variant || "",
+            stores: item.stores || [],
+            store: (item.stores && item.stores[0]) || "General",
+            salePrice: item.onSale ? item.salePrice : null,
+            boughtBy: "Shared Link",
+            boughtAt: new Date().toISOString()
+          });
+          ledger.history = ledger.history.slice(0, 300);
+        }
+        saveLedger(); broadcastSync();
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "GET") {
+      const items = ledger.items.filter((i) => i.listId === listObj.id);
+      return sendJson(res, 200, { ok: true, list: listObj, items });
+    }
   }
 
   if (req.method === "GET" && url.pathname === "/api/auth/status") return sendJson(res, 200, { ok: true, hasUsers: ledger.users.length > 0 });
@@ -894,24 +746,118 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/api/lists") {
     if (!user) return sendJson(res, 401, { ok: false, unauthorized: true });
     let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
-    const name = String(body.name || "").trim().slice(0, 40);
-    if (!name) return sendJson(res, 400, { ok: false, error: "List name required." });
-    ledger.lists.push({ id: `list-${crypto.randomUUID().slice(0, 6)}`, name });
+    const name = String(body.name || "").trim().slice(0, 48);
+    if (!name) return sendJson(res, 400, { ok: false, error: "Name required" });
+    const location = String(body.location || "").trim().slice(0, 40);
+    if (location && !ledger.locations.some((x) => x.toLowerCase() === location.toLowerCase())) ledger.locations.push(location);
+    const makeDefault = Boolean(body.makeDefault);
+    if (makeDefault) ledger.lists.forEach((l) => { l.isDefault = false; });
+    const newId = `list-${crypto.randomUUID().slice(0, 6)}`;
+    ledger.lists.push({ id: newId, name, kind: "list", location, isDefault: makeDefault });
+    getOrCreateShareToken(newId);
     saveLedger(); broadcastSync();
     return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+  }
+
+  const listMatch = url.pathname.match(/^\/api\/lists\/([a-zA-Z0-9-]+)(?:\/(default))?$/);
+  if (listMatch) {
+    if (!user) return sendJson(res, 401, { ok: false, unauthorized: true });
+    const lid = listMatch[1];
+    if (req.method === "POST" && listMatch[2] === "default") {
+      ledger.lists.forEach((l) => { l.isDefault = l.id === lid; });
+      saveLedger(); broadcastSync();
+      return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+    }
+    if (req.method === "PATCH") {
+      let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
+      const obj = ledger.lists.find((l) => l.id === lid);
+      if (obj) {
+        if (body.name) obj.name = String(body.name).trim().slice(0, 48);
+        if (body.location !== undefined) {
+          obj.location = String(body.location).trim().slice(0, 40);
+          if (obj.location && !ledger.locations.some((x) => x.toLowerCase() === obj.location.toLowerCase())) ledger.locations.push(obj.location);
+        }
+        saveLedger(); broadcastSync();
+      }
+      return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+    }
   }
 
   if (req.method === "POST" && url.pathname === "/api/items") {
     if (!user) return sendJson(res, 401, { ok: false, unauthorized: true });
     let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
-    const added = addEntriesToLedger([body], body.listId, user.username);
-    if (!added) return sendJson(res, 400, { ok: false, error: "Name required." });
+    const name = String(body.name || "").trim().slice(0, 80);
+    if (!name) return sendJson(res, 400, { ok: false, error: "Name required" });
+    const reqList = String(body.listId || "").trim();
+    const listId = ledger.lists.some((l) => l.id === reqList) ? reqList : getDefaultListId();
+    const stores = normalizeList(body.stores);
+    stores.forEach((s) => { if (!ledger.stores.some((e) => e.toLowerCase() === s.toLowerCase())) ledger.stores.push(s); });
+    const location = String(body.location || "").trim().slice(0, 40);
+    if (location && !ledger.locations.some((e) => e.toLowerCase() === location.toLowerCase())) ledger.locations.push(location);
+    const salePrice = body.salePrice === null || body.salePrice === "" || Number.isNaN(Number(body.salePrice)) ? null : Number(body.salePrice);
+    ledger.items.unshift({
+      id: crypto.randomUUID().slice(0, 8),
+      listId,
+      name,
+      variant: String(body.variant || "").trim().slice(0, 60),
+      location,
+      stores,
+      salePrice,
+      onSale: salePrice !== null,
+      bought: false,
+      addedBy: user.username
+    });
     saveLedger(); broadcastSync();
-    if (ledger.sheetConfig.autoPush) pushToGoogleSheet("item.add", { actor: user.username });
     return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
   }
 
-  if (req.method === "POST" && url.pathname === "/api/items/bulk-lines") {
+  const itemStoreMatch = url.pathname.match(/^\/api\/items\/([a-zA-Z0-9-]+)\/stores$/);
+  if (itemStoreMatch) {
     if (!user) return sendJson(res, 401, { ok: false, unauthorized: true });
+    const item = ledger.items.find((x) => x.id === itemStoreMatch[1]);
+    if (!item) return sendJson(res, 404, { ok: false, error: "Not found" });
     let body; try { body = await parseBody(req); } catch { return sendJson(res, 413, { ok: false, error: "Too large" }); }
-    const lines = String(body.text
+    const st = String(body.store || "").trim().slice(0, 32);
+    if (!st) return sendJson(res, 400, { ok: false, error: "Store required" });
+    item.stores = Array.isArray(item.stores) ? item.stores : [];
+    if (req.method === "POST") {
+      if (!item.stores.some((x) => x.toLowerCase() === st.toLowerCase())) item.stores.push(st);
+      if (!ledger.stores.some((x) => x.toLowerCase() === st.toLowerCase())) ledger.stores.push(st);
+    } else if (req.method === "DELETE") {
+      item.stores = item.stores.filter((x) => x.toLowerCase() !== st.toLowerCase());
+    }
+    saveLedger(); broadcastSync();
+    return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+  }
+
+  const toggleMatch = url.pathname.match(/^\/api\/items\/([a-zA-Z0-9-]+)\/toggle$/);
+  if (req.method === "POST" && toggleMatch) {
+    if (!user) return sendJson(res, 401, { ok: false, unauthorized: true });
+    const item = ledger.items.find((x) => x.id === toggleMatch[1]);
+    if (!item) return sendJson(res, 404, { ok: false, error: "Not found" });
+    item.bought = !item.bought;
+    if (item.bought) {
+      ledger.history.unshift({
+        id: crypto.randomUUID().slice(0, 8),
+        listId: item.listId,
+        name: item.name,
+        variant: item.variant || "",
+        stores: item.stores || [],
+        store: (item.stores && item.stores[0]) || "General",
+        salePrice: item.onSale ? item.salePrice : null,
+        boughtBy: user.username,
+        boughtAt: new Date().toISOString()
+      });
+      ledger.history = ledger.history.slice(0, 300);
+    }
+    saveLedger(); broadcastSync();
+    return sendJson(res, 200, { ok: true, snapshot: snapshot(user) });
+  }
+
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(CACHED_HTML);
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Sedhai Ledger (${APP_VERSION}) listening on http://0.0.0.0:${PORT}`);
+});
