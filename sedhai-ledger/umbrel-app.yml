@@ -1,6 +1,6 @@
 manifestVersion: 2.0
-id: sedhai-ledger
-name: Sedhai Ledger
+id: sedhai-notes
+name: Sedhai notes
 category: Utilities
 version: "3.0.0"
 tagline: Family shopping lists, store/location tags, PIN PWA auto-login, recovery & backups
