@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const APP_VERSION = "v1.9.2";
+const APP_VERSION = "v3.0.0";
 const PORT = Number(process.env.PORT || 3855);
 const PREFERRED_DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "assets");
@@ -103,7 +103,7 @@ function verifyPin(pin, storedHash) {
 
 function defaultLedger() {
   return {
-    version: 1,
+    version: 3,
     users: [],
     sessions: {},
     shares: {},
@@ -173,7 +173,7 @@ function coerceLegacyPayload(raw) {
       : [];
 
   return Object.assign(base, root, {
-    version: Number(root.version || 1),
+    version: Number(root.version || 3),
     users: Array.isArray(root.users) ? root.users : [],
     sessions: root.sessions && typeof root.sessions === "object" ? root.sessions : {},
     shares: root.shares && typeof root.shares === "object" ? root.shares : {},
@@ -230,7 +230,7 @@ function writeSnapshotFile(target) {
 
 function saveLedger(target, createSnapshot = false) {
   const data = target || ledger;
-  data.version = Number(data.version || 1) + 1;
+  data.version = Number(data.version || 3) + 1;
   data.updatedAt = new Date().toISOString();
   if (!STORAGE.writable) return;
   const serialized = JSON.stringify(data, null, 2);
