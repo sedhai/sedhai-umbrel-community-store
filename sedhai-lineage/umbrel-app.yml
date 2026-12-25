@@ -2,7 +2,7 @@ manifestVersion: 2.0
 id: sedhai-lineage
 name: Sedhai Lineage
 category: Utilities
-version: "5.0.0"
+version: "5.0.1"
 tagline: Multi-family lineage, governance, audit log, cloud sync & print-ready pedigree
 description: >-
   Sedhai Lineage v5.0.0: multi-family lineage suite with default browser + server
