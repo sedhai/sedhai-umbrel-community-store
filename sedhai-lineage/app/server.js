@@ -9,7 +9,7 @@ const { resolveStorage, safeParseJson, hashPin, verifyPin, normalizeTree, create
 const { linkMembers, exportGedcom, buildSnapshot } = require("./lib/lineage");
 const { normalizeCloudBackupConfig, runCloudBackup } = require("./lib/cloudBackup");
 
-const APP_VERSION = "v5.0.0";
+const APP_VERSION = "v5.1.0";
 const PORT = Number(process.env.PORT || 3860);
 const PREFERRED_DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "..", "assets");
@@ -28,7 +28,11 @@ function sendJson(res, status, data) {
 function parseBody(req) {
   return new Promise((resolve, reject) => {
     let raw = "", bytes = 0;
-    req.on("data", (c) => { bytes += c.length; if (bytes > MAX_BODY_BYTES) { reject(new Error("Too large")); req.destroy(); return; } raw += c.toString("utf8"); });
+    req.on("data", (c) => {
+      bytes += c.length;
+      if (bytes > MAX_BODY_BYTES) { reject(new Error("Too large")); req.destroy(); return; }
+      raw += c.toString("utf8");
+    });
     req.on("end", () => resolve(safeParseJson(raw) || {}));
     req.on("error", () => resolve({}));
   });
@@ -39,6 +43,23 @@ function getUser(req, url) {
   const tok = String(req.headers["x-session-token"] || url.searchParams.get("token") || "").trim();
   const sess = tok && tree.sessions[tok];
   return sess ? tree.users.find((u) => u.id === sess.userId) || null : null;
+}
+
+function previewSnapshot() {
+  const d = store.getTree();
+  return {
+    ok: true,
+    locked: true,
+    appVersion: APP_VERSION,
+    hasUsers: (d.users || []).length > 0,
+    preview: {
+      title: "Sedhai Lineage",
+      familiesCount: (d.families || []).length,
+      alliancesCount: (d.alliances || []).length,
+      nameOnlyByDefault: d.nameOnlyByDefault !== false,
+      message: "Sign in with your account and PIN to view names, family links, backups, and governance tools."
+    }
+  };
 }
 
 function snap(user, opts = {}) {
@@ -58,7 +79,14 @@ const server = http.createServer(async (req, res) => {
   const tree = store.getTree();
 
   if (req.method === "GET" && url.pathname === "/health") {
-    return sendJson(res, 200, { ok: true, service: "sedhai-lineage", version: APP_VERSION, writable: STORAGE.writable, activeDataDir: STORAGE.dataDir, storageWarning: store.getWarning() });
+    return sendJson(res, 200, {
+      ok: true,
+      service: "sedhai-lineage",
+      version: APP_VERSION,
+      writable: STORAGE.writable,
+      activeDataDir: STORAGE.dataDir,
+      storageWarning: store.getWarning()
+    });
   }
   if (req.method === "GET" && (url.pathname === "/assets/icon.svg" || url.pathname === "/favicon.ico")) {
     const diskIcon = path.join(ASSETS_DIR, "icon.svg");
@@ -67,6 +95,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/auth/status") {
     return sendJson(res, 200, { ok: true, hasUsers: tree.users.length > 0 });
+  }
+  if (req.method === "GET" && url.pathname === "/api/preview") {
+    return sendJson(res, 200, previewSnapshot());
   }
   if (req.method === "POST" && (url.pathname === "/api/auth/setup" || url.pathname === "/api/auth/login")) {
     const body = await parseBody(req).catch(() => ({}));
@@ -94,8 +125,76 @@ const server = http.createServer(async (req, res) => {
   if (!user && url.pathname.startsWith("/api/")) return sendJson(res, 401, { ok: false, unauthorized: true });
   const isAdmin = user?.role === "admin";
 
+  if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+    const tok = String(req.headers["x-session-token"] || "").trim();
+    if (tok && tree.sessions[tok]) {
+      delete tree.sessions[tok];
+      store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "logout", summary: "Signed out" });
+      store.save(tree, false);
+    }
+    return sendJson(res, 200, { ok: true, preview: previewSnapshot() });
+  }
   if (req.method === "GET" && url.pathname === "/api/state") {
-    return sendJson(res, 200, { ok: true, snapshot: snap(user, { focusId: url.searchParams.get("focusId") || "", familyId: url.searchParams.get("familyId") || "", upGens: url.searchParams.get("upGens") || 3, downGens: url.searchParams.get("downGens") || 2 }) });
+    return sendJson(res, 200, {
+      ok: true,
+      snapshot: snap(user, {
+        focusId: url.searchParams.get("focusId") || "",
+        familyId: url.searchParams.get("familyId") || "",
+        upGens: url.searchParams.get("upGens") || 3,
+        downGens: url.searchParams.get("downGens") || 2
+      })
+    });
+  }
+  if (req.method === "POST" && url.pathname === "/api/access-requests") {
+    const body = await parseBody(req).catch(() => ({}));
+    const scope = body.scope === "family" ? "family" : "person";
+    const targetId = String(body.targetId || "").trim();
+    if (!targetId) return sendJson(res, 400, { ok: false, error: "targetId required" });
+    const exists = scope === "family" ? tree.families.some((f) => f.id === targetId) : tree.people.some((p) => p.id === targetId);
+    if (!exists) return sendJson(res, 404, { ok: false, error: "Target not found" });
+    tree.accessRequests = Array.isArray(tree.accessRequests) ? tree.accessRequests : [];
+    const dup = tree.accessRequests.find((r) => r.requesterId === user.id && r.scope === scope && r.targetId === targetId && r.status === "pending");
+    if (dup) return sendJson(res, 200, { ok: true, duplicate: true, snapshot: snap(user) });
+    const reqItem = {
+      id: `req-${crypto.randomUUID().slice(0, 8)}`,
+      requesterId: user.id,
+      requesterName: user.username,
+      scope,
+      targetId,
+      note: String(body.note || "").trim().slice(0, 300),
+      status: "pending",
+      createdAt: new Date().toISOString()
+    };
+    tree.accessRequests.unshift(reqItem);
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "access_request", summary: `Requested ${scope} access to ${targetId}` });
+    store.save(tree, false);
+    return sendJson(res, 200, { ok: true, request: reqItem, snapshot: snap(user) });
+  }
+  const accMatch = url.pathname.match(/^\/api\/access-requests\/([a-zA-Z0-9-]+)\/decide$/);
+  if (req.method === "POST" && accMatch) {
+    if (!isAdmin) return sendJson(res, 403, { ok: false, error: "Admin required" });
+    const body = await parseBody(req).catch(() => ({}));
+    const r = (tree.accessRequests || []).find((x) => x.id === accMatch[1]);
+    if (!r) return sendJson(res, 404, { ok: false, error: "Request not found" });
+    const approve = body.decision === "approve";
+    r.status = approve ? "approved" : "denied";
+    r.reviewedBy = user.username;
+    r.reviewedAt = new Date().toISOString();
+    if (approve) {
+      tree.accessGrants = Array.isArray(tree.accessGrants) ? tree.accessGrants : [];
+      tree.accessGrants.push({
+        id: `gr-${crypto.randomUUID().slice(0, 8)}`,
+        scope: r.scope,
+        targetId: r.targetId,
+        granteeUserId: r.requesterId,
+        status: "granted",
+        grantedBy: user.username,
+        grantedAt: new Date().toISOString()
+      });
+    }
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "access_decide", summary: `${approve ? "Approved" : "Denied"} ${r.scope} access for ${r.requesterName}` });
+    store.save(tree, false);
+    return sendJson(res, 200, { ok: true, snapshot: snap(user) });
   }
   if (req.method === "POST" && url.pathname === "/api/people") {
     const body = await parseBody(req).catch(() => ({}));
@@ -103,7 +202,25 @@ const server = http.createServer(async (req, res) => {
     if (!name) return sendJson(res, 400, { ok: false, error: "Name required" });
     const id = `p-${crypto.randomUUID().slice(0, 8)}`;
     const by = Number(body.birthYear) || null;
-    const person = { id, name, familyId: body.familyId || tree.families[0]?.id || "fam-sedhai", maidenName: "", sex: "U", photoUrl: "", birth: { yearFrom: by, yearTo: by, place: "", circa: false, unknown: !by }, death: { living: true, yearFrom: null, yearTo: null, place: "", circa: false, unknown: true }, parents: [], spouses: [], profile: [], events: [], sources: [], notes: "", createdBy: user.username, updatedBy: user.username };
+    const person = {
+      id,
+      name,
+      familyId: body.familyId || tree.families[0]?.id || "fam-sedhai",
+      maidenName: "",
+      sex: "U",
+      photoUrl: "",
+      publicDetails: false,
+      birth: { yearFrom: by, yearTo: by, place: "", circa: false, unknown: !by },
+      death: { living: true, yearFrom: null, yearTo: null, place: "", circa: false, unknown: true },
+      parents: [],
+      spouses: [],
+      profile: [],
+      events: [],
+      sources: [],
+      notes: "",
+      createdBy: user.username,
+      updatedBy: user.username
+    };
     const anchor = tree.people.find((p) => p.id === body.anchorId);
     if (anchor && body.relation === "child") person.parents = [anchor.id];
     tree.people.push(person);
@@ -160,7 +277,15 @@ const server = http.createServer(async (req, res) => {
     const count = incoming.people.length;
     const threshold = Number(tree.governance?.massiveChangeThreshold || 5);
     if (!isAdmin || (tree.governance?.requireAdminApprovalOnMassiveChange && count >= threshold)) {
-      const item = { id: `appr-${crypto.randomUUID().slice(0, 8)}`, kind: "import_json", requestedById: user.id, requestedByName: user.username, createdAt: new Date().toISOString(), summary: `${count} people`, payload: incoming };
+      const item = {
+        id: `appr-${crypto.randomUUID().slice(0, 8)}`,
+        kind: "import_json",
+        requestedById: user.id,
+        requestedByName: user.username,
+        createdAt: new Date().toISOString(),
+        summary: `${count} people`,
+        payload: incoming
+      };
       tree.pendingApprovals.unshift(item);
       store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "import_queued", summary: `Queued import of ${count} people for admin preview` });
       store.save(tree, false);
@@ -168,7 +293,8 @@ const server = http.createServer(async (req, res) => {
     }
     store.writeSnapshot(tree, false);
     const next = normalizeTree(incoming);
-    next.users = tree.users; next.sessions = tree.sessions;
+    next.users = tree.users;
+    next.sessions = tree.sessions;
     store.setTree(next);
     store.appendAudit(store.getTree(), { actorId: user.id, actorName: user.username, role: user.role, action: "import_applied", summary: `Admin imported ${count} people` });
     await persistAndMaybeCloud(store.getTree(), true);
