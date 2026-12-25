@@ -39,17 +39,19 @@ function normalizeCloudBackupConfig(raw) {
 }
 
 function buildSpreadsheetRows(tree) {
-  const rows = [["RecordType", "ID", "Name", "FamilyID", "BirthSpan", "DeathSpan", "CreatedBy", "UpdatedBy", "Notes", "UpdatedAt"]];
+  const rows = [["RecordType", "ID", "Name", "Sex", "MaidenName", "Nicknames", "FamilyBranch", "BirthSpan", "DeathSpan", "CreatedBy", "UpdatedBy", "Notes", "UpdatedAt"]];
   const famMap = new Map((tree.families || []).map((f) => [f.id, f.name]));
   for (const p of tree.people || []) {
     const b = p.birth || {};
     const d = p.death || {};
     const bSpan = `${b.circa ? "c. " : ""}${b.yearFrom || ""}${b.yearTo && b.yearTo !== b.yearFrom ? "-" + b.yearTo : ""}`.trim();
     const dSpan = d.living ? "Living" : `${d.circa ? "c. " : ""}${d.yearFrom || ""}${d.yearTo && d.yearTo !== d.yearFrom ? "-" + d.yearTo : ""}`.trim();
-    rows.push(["PERSON", p.id, p.name || "", famMap.get(p.familyId) || p.familyId || "", bSpan, dSpan, p.createdBy || "", p.updatedBy || "", String(p.notes || "").replace(/\s+/g, " ").slice(0, 400), tree.updatedAt || ""]);
+    const maiden = p.sex === "F" ? (p.maidenName || "") : "";
+    const nicks = Array.isArray(p.nicknames) ? p.nicknames.join("|") : "";
+    rows.push(["PERSON", p.id, p.name || "", p.sex || "U", maiden, nicks, famMap.get(p.familyId) || p.familyId || "", bSpan, dSpan, p.createdBy || "", p.updatedBy || "", String(p.notes || "").replace(/\s+/g, " ").slice(0, 400), tree.updatedAt || ""]);
   }
   for (const a of tree.alliances || []) {
-    rows.push(["ALLIANCE", a.id, a.type || "Marriage", `${a.familyA || ""} <-> ${a.familyB || ""}`, a.year || "", a.place || "", a.createdBy || "", "", String(a.notes || "").replace(/\s+/g, " ").slice(0, 400), tree.updatedAt || ""]);
+    rows.push(["ALLIANCE", a.id, a.type || "Marriage", "", "", "", `${a.familyA || ""} <-> ${a.familyB || ""}`, a.year || "", a.place || "", a.createdBy || "", "", String(a.notes || "").replace(/\s+/g, " ").slice(0, 400), tree.updatedAt || ""]);
   }
   return rows;
 }
