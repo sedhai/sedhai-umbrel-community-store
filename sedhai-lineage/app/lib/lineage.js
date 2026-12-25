@@ -1,5 +1,7 @@
 "use strict";
 
+const { normalizeNicknames } = require("./storage");
+
 function formatYearSpan(person) {
   const b = person.birth || {};
   const d = person.death || {};
@@ -16,8 +18,15 @@ function formatYearSpan(person) {
   return dStr ? `${bStr} – ${dStr}` : bStr;
 }
 
+function formatDisplayName(person, includeMaiden = true) {
+  const nicks = normalizeNicknames(person.nicknames);
+  const nickPart = nicks.length ? ` (${nicks.join(", ")})` : "";
+  const maidenPart = includeMaiden && person.sex === "F" && person.maidenName ? ` [née ${person.maidenName}]` : "";
+  return `${person.name}${nickPart}${maidenPart}`;
+}
+
 function findRelationshipPath(people, fromId, toId) {
-  if (!fromId || !toId || fromId === toId) return { steps: 0, label: "Self" };
+  if (!fromId || !toId || fromId === toId) return { steps: 0, label: "Self", linked: true };
   const byId = new Map(people.map((p) => [p.id, p]));
   const queue = [[fromId]];
   const visited = new Set([fromId]);
@@ -30,12 +39,123 @@ function findRelationshipPath(people, fromId, toId) {
     for (const nid of neighbors) {
       if (visited.has(nid)) continue;
       const next = curPath.concat(nid);
-      if (nid === toId) return { steps: next.length - 1, label: next.map((id) => byId.get(id)?.name || id).join(" → ") };
+      if (nid === toId) return { steps: next.length - 1, label: next.map((id) => byId.get(id)?.name || id).join(" → "), linked: true };
       visited.add(nid);
       queue.push(next);
     }
   }
-  return { steps: -1, label: "Allied / Unlinked" };
+  return { steps: -1, label: "Unlinked branch (verify relation)", linked: false };
+}
+
+function canViewPersonDetails(tree, user, person) {
+  if (!user) return false;
+  if (tree.nameOnlyByDefault === false) return true;
+  if (user.role === "admin") return true;
+  if (person.createdBy && person.createdBy === user.username) return true;
+  if (person.publicDetails === true) return true;
+  const grants = tree.accessGrants || [];
+  return grants.some((g) =>
+    g.status === "granted" &&
+    g.granteeUserId === user.id &&
+    ((g.scope === "person" && g.targetId === person.id) ||
+     (g.scope === "family" && g.targetId === person.familyId))
+  );
+}
+
+function redactPersonForUser(person, canView) {
+  const nicks = normalizeNicknames(person.nicknames);
+  if (canView) {
+    const maiden = person.sex === "F" ? String(person.maidenName || "") : "";
+    return Object.assign({}, person, {
+      maidenName: maiden,
+      nicknames: nicks,
+      displayName: formatDisplayName(Object.assign({}, person, { maidenName: maiden, nicknames: nicks }), true),
+      accessLevel: "full",
+      redacted: false
+    });
+  }
+  return {
+    id: person.id,
+    name: person.name,
+    sex: person.sex || "U",
+    maidenName: "",
+    nicknames: nicks,
+    displayName: nicks.length ? `${person.name} (${nicks.join(", ")})` : person.name,
+    familyId: person.familyId,
+    familyName: person.familyName,
+    familyBranchLabel: person.familyBranchLabel,
+    familyLineageCode: person.familyLineageCode,
+    familyColor: person.familyColor,
+    createdBy: person.createdBy || "system",
+    updatedBy: person.updatedBy || "system",
+    parents: [],
+    spouses: [],
+    spanLabel: "Name only (request access)",
+    relFromFocus: person.relFromFocus,
+    accessLevel: "name_only",
+    redacted: true
+  };
+}
+
+function buildFamilyConnections(tree) {
+  const byId = new Map((tree.people || []).map((p) => [p.id, p]));
+  const famMap = new Map((tree.families || []).map((f) => [f.id, f]));
+  const pairKey = (a, b) => [a, b].sort().join("::");
+  const map = new Map();
+
+  const ensure = (a, b) => {
+    if (!a || !b || a === b) return null;
+    const k = pairKey(a, b);
+    if (!map.has(k)) {
+      map.set(k, {
+        key: k,
+        familyA: a,
+        familyB: b,
+        familyAName: famMap.get(a)?.name || a,
+        familyBName: famMap.get(b)?.name || b,
+        familyABranch: famMap.get(a)?.branchLabel || "",
+        familyBBranch: famMap.get(b)?.branchLabel || "",
+        links: []
+      });
+    }
+    return map.get(k);
+  };
+
+  for (const al of tree.alliances || []) {
+    const entry = ensure(al.familyA, al.familyB);
+    if (entry) entry.links.push({ kind: "alliance", type: al.type || "Alliance", year: al.year || "", place: al.place || "" });
+  }
+  for (const p of tree.people || []) {
+    for (const sid of p.spouses || []) {
+      const sp = byId.get(sid);
+      if (sp && sp.familyId && p.familyId && sp.familyId !== p.familyId) {
+        const entry = ensure(p.familyId, sp.familyId);
+        if (entry) entry.links.push({ kind: "marriage", type: "Spouse Link", personA: p.name, personB: sp.name });
+      }
+    }
+    for (const pid of p.parents || []) {
+      const par = byId.get(pid);
+      if (par && par.familyId && p.familyId && par.familyId !== p.familyId) {
+        const entry = ensure(par.familyId, p.familyId);
+        if (entry) entry.links.push({ kind: "lineage", type: "Parent/Child", personA: par.name, personB: p.name });
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
+function buildSameSurnameBranches(tree) {
+  const bySurname = new Map();
+  for (const p of tree.people || []) {
+    const parts = String(p.name || "").trim().split(/\s+/);
+    const surname = (parts[parts.length - 1] || "").toLowerCase();
+    if (!surname) continue;
+    if (!bySurname.has(surname)) bySurname.set(surname, new Set());
+    bySurname.get(surname).add(p.familyId);
+  }
+  return Array.from(bySurname.entries())
+    .filter(([, s]) => s.size > 1)
+    .map(([surname, s]) => ({ surname, branchCount: s.size, familyIds: Array.from(s) }));
 }
 
 function buildPerspectiveTree(people, focusId, upGens = 3, downGens = 2, familyFilter = "") {
@@ -105,7 +225,7 @@ function exportGedcom(tree, appVersion) {
   const lines = ["0 HEAD", "1 SOUR SEDHAI_LINEAGE", `1 VERS ${appVersion}`, "1 GEDC", "2 VERS 5.5.1", "2 FORM LINEAGE-LINKED", "1 CHAR UTF-8"];
   for (const p of tree.people) {
     lines.push(`0 @${p.id}@ INDI`);
-    const surname = (p.maidenName || (p.name || "").split(" ").pop() || "").replace(/\r?\n/g, " ");
+    const surname = (p.sex === "F" && p.maidenName ? p.maidenName : (p.name || "").split(" ").pop() || "").replace(/\r?\n/g, " ");
     lines.push(`1 NAME ${String(p.name || "Unknown").replace(/\r?\n/g, " ")} /${surname}/`);
     if (p.sex && ["M", "F"].includes(p.sex)) lines.push(`1 SEX ${p.sex}`);
   }
@@ -149,12 +269,23 @@ function buildSnapshot(tree, user, appVersion, storageDataDir, storageWarning, s
   const familyFilter = opts.familyId || "";
   const famMap = new Map((tree.families || []).map((f) => [f.id, f]));
 
-  const people = tree.people.map((p) => Object.assign({}, p, {
-    familyName: famMap.get(p.familyId)?.name || "Family",
-    familyColor: famMap.get(p.familyId)?.color || "#34d399",
-    spanLabel: formatYearSpan(p),
-    relFromFocus: findRelationshipPath(tree.people, focusId, p.id).label
-  }));
+  const people = tree.people.map((p) => {
+    const fam = famMap.get(p.familyId);
+    const enriched = Object.assign({}, p, {
+      familyName: fam?.name || "Family",
+      familyBranchLabel: fam?.branchLabel || "",
+      familyLineageCode: fam?.lineageCode || "",
+      familyColor: fam?.color || "#34d399",
+      spanLabel: formatYearSpan(p),
+      relFromFocus: findRelationshipPath(tree.people, focusId, p.id).label
+    });
+    return redactPersonForUser(enriched, canViewPersonDetails(tree, user, p));
+  });
+
+  const myGrants = (tree.accessGrants || []).filter((g) => g.granteeUserId === user.id);
+  const accessRequests = isAdmin
+    ? (tree.accessRequests || [])
+    : (tree.accessRequests || []).filter((r) => r.requesterId === user.id);
 
   return {
     version: tree.version,
@@ -163,16 +294,23 @@ function buildSnapshot(tree, user, appVersion, storageDataDir, storageWarning, s
     storageWarning,
     activeDataDir: storageDataDir,
     livingPrivacy: tree.livingPrivacy,
+    nameOnlyByDefault: tree.nameOnlyByDefault !== false,
+    allowSignup: tree.allowSignup !== false,
     governance: tree.governance,
     autoBackup: tree.autoBackup,
     cloudBackup: sanitizeCloudForClient(tree.cloudBackup, isAdmin),
     user: { id: user.id, username: user.username, role: user.role || "member", personId: user.personId },
+    usersList: isAdmin ? (tree.users || []).map((u) => ({ id: u.id, username: u.username, role: u.role || "member" })) : [],
     focusId,
     familyFilter,
     upGens,
     downGens,
     families: tree.families,
     alliances: tree.alliances,
+    familyConnections: buildFamilyConnections(tree),
+    sameSurnameBranches: buildSameSurnameBranches(tree),
+    myGrants,
+    accessRequests,
     categories: tree.categories,
     auditLog: (tree.auditLog || []).slice().reverse().slice(0, 120),
     pendingApprovals: isAdmin ? (tree.pendingApprovals || []) : (tree.pendingApprovals || []).filter((a) => a.requestedById === user.id),
@@ -182,4 +320,4 @@ function buildSnapshot(tree, user, appVersion, storageDataDir, storageWarning, s
   };
 }
 
-module.exports = { formatYearSpan, findRelationshipPath, buildPerspectiveTree, linkMembers, exportGedcom, buildSnapshot };
+module.exports = { formatYearSpan, formatDisplayName, findRelationshipPath, buildPerspectiveTree, linkMembers, exportGedcom, buildSnapshot };
