@@ -5,11 +5,11 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const { resolveStorage, safeParseJson, hashPin, verifyPin, normalizeTree, createStore } = require("./lib/storage");
+const { resolveStorage, safeParseJson, hashPin, verifyPin, normalizeNicknames, normalizeTree, createStore } = require("./lib/storage");
 const { linkMembers, exportGedcom, buildSnapshot } = require("./lib/lineage");
 const { normalizeCloudBackupConfig, runCloudBackup } = require("./lib/cloudBackup");
 
-const APP_VERSION = "v5.2.0";
+const APP_VERSION = "v5.3.0";
 const PORT = Number(process.env.PORT || 3865);
 const PREFERRED_DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "..", "assets");
@@ -52,12 +52,13 @@ function previewSnapshot() {
     locked: true,
     appVersion: APP_VERSION,
     hasUsers: (d.users || []).length > 0,
+    allowSignup: d.allowSignup !== false,
     preview: {
       title: "Sedhai Lineage",
       familiesCount: (d.families || []).length,
       alliancesCount: (d.alliances || []).length,
       nameOnlyByDefault: d.nameOnlyByDefault !== false,
-      message: "Sign in with your account and PIN to view names, family links, backups, and governance tools."
+      message: "Sign in or register a member account to access the lineage flow chart."
     }
   };
 }
@@ -79,14 +80,7 @@ const server = http.createServer(async (req, res) => {
   const tree = store.getTree();
 
   if (req.method === "GET" && url.pathname === "/health") {
-    return sendJson(res, 200, {
-      ok: true,
-      service: "sedhai-lineage",
-      version: APP_VERSION,
-      writable: STORAGE.writable,
-      activeDataDir: STORAGE.dataDir,
-      storageWarning: store.getWarning()
-    });
+    return sendJson(res, 200, { ok: true, service: "sedhai-lineage", version: APP_VERSION, writable: STORAGE.writable, activeDataDir: STORAGE.dataDir, storageWarning: store.getWarning() });
   }
   if (req.method === "GET" && (url.pathname === "/assets/icon.svg" || url.pathname === "/favicon.ico")) {
     const diskIcon = path.join(ASSETS_DIR, "icon.svg");
@@ -94,12 +88,12 @@ const server = http.createServer(async (req, res) => {
     return fs.existsSync(diskIcon) ? fs.createReadStream(diskIcon).pipe(res) : res.end(ICON_SVG);
   }
   if (req.method === "GET" && url.pathname === "/api/auth/status") {
-    return sendJson(res, 200, { ok: true, hasUsers: tree.users.length > 0 });
+    return sendJson(res, 200, { ok: true, hasUsers: tree.users.length > 0, allowSignup: tree.allowSignup !== false });
   }
   if (req.method === "GET" && url.pathname === "/api/preview") {
     return sendJson(res, 200, previewSnapshot());
   }
-  if (req.method === "POST" && (url.pathname === "/api/auth/setup" || url.pathname === "/api/auth/login")) {
+  if (req.method === "POST" && (url.pathname === "/api/auth/setup" || url.pathname === "/api/auth/signup" || url.pathname === "/api/auth/login")) {
     const body = await parseBody(req).catch(() => ({}));
     const username = String(body.username || "").trim().slice(0, 32);
     const pin = String(body.pin || "").trim();
@@ -110,6 +104,14 @@ const server = http.createServer(async (req, res) => {
       user = { id: crypto.randomUUID().slice(0, 8), username, role: "admin", pinHash: hashPin(pin), personId: tree.people[0]?.id || "" };
       tree.users.push(user);
       store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "setup", summary: "Created admin account" });
+    } else if (url.pathname.endsWith("/signup")) {
+      if (tree.allowSignup === false) return sendJson(res, 403, { ok: false, error: "Member signup is disabled by admin" });
+      const exists = tree.users.some((u) => u.username.toLowerCase() === username.toLowerCase());
+      if (exists) return sendJson(res, 409, { ok: false, error: "Username already exists" });
+      const role = tree.users.length === 0 ? "admin" : "member";
+      user = { id: crypto.randomUUID().slice(0, 8), username, role, pinHash: hashPin(pin), personId: "" };
+      tree.users.push(user);
+      store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "signup", summary: `Registered ${role} account` });
     } else {
       user = tree.users.find((u) => u.username.toLowerCase() === username.toLowerCase());
       if (!user || !verifyPin(pin, user.pinHash)) return sendJson(res, 401, { ok: false, error: "Invalid PIN" });
@@ -135,15 +137,16 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, preview: previewSnapshot() });
   }
   if (req.method === "GET" && url.pathname === "/api/state") {
-    return sendJson(res, 200, {
-      ok: true,
-      snapshot: snap(user, {
-        focusId: url.searchParams.get("focusId") || "",
-        familyId: url.searchParams.get("familyId") || "",
-        upGens: url.searchParams.get("upGens") || 3,
-        downGens: url.searchParams.get("downGens") || 2
-      })
-    });
+    return sendJson(res, 200, { ok: true, snapshot: snap(user, { focusId: url.searchParams.get("focusId") || "", familyId: url.searchParams.get("familyId") || "", upGens: url.searchParams.get("upGens") || 3, downGens: url.searchParams.get("downGens") || 2 }) });
+  }
+  if (req.method === "PATCH" && url.pathname === "/api/admin/settings") {
+    if (!isAdmin) return sendJson(res, 403, { ok: false, error: "Admin required" });
+    const body = await parseBody(req).catch(() => ({}));
+    if (typeof body.allowSignup === "boolean") tree.allowSignup = body.allowSignup;
+    if (typeof body.nameOnlyByDefault === "boolean") tree.nameOnlyByDefault = body.nameOnlyByDefault;
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "settings", summary: `Updated signup=${tree.allowSignup}, nameOnly=${tree.nameOnlyByDefault}` });
+    store.save(tree, false);
+    return sendJson(res, 200, { ok: true, snapshot: snap(user) });
   }
   if (req.method === "POST" && url.pathname === "/api/access-requests") {
     const body = await parseBody(req).catch(() => ({}));
@@ -155,16 +158,7 @@ const server = http.createServer(async (req, res) => {
     tree.accessRequests = Array.isArray(tree.accessRequests) ? tree.accessRequests : [];
     const dup = tree.accessRequests.find((r) => r.requesterId === user.id && r.scope === scope && r.targetId === targetId && r.status === "pending");
     if (dup) return sendJson(res, 200, { ok: true, duplicate: true, snapshot: snap(user) });
-    const reqItem = {
-      id: `req-${crypto.randomUUID().slice(0, 8)}`,
-      requesterId: user.id,
-      requesterName: user.username,
-      scope,
-      targetId,
-      note: String(body.note || "").trim().slice(0, 300),
-      status: "pending",
-      createdAt: new Date().toISOString()
-    };
+    const reqItem = { id: `req-${crypto.randomUUID().slice(0, 8)}`, requesterId: user.id, requesterName: user.username, scope, targetId, note: String(body.note || "").trim().slice(0, 300), status: "pending", createdAt: new Date().toISOString() };
     tree.accessRequests.unshift(reqItem);
     store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "access_request", summary: `Requested ${scope} access to ${targetId}` });
     store.save(tree, false);
@@ -182,15 +176,7 @@ const server = http.createServer(async (req, res) => {
     r.reviewedAt = new Date().toISOString();
     if (approve) {
       tree.accessGrants = Array.isArray(tree.accessGrants) ? tree.accessGrants : [];
-      tree.accessGrants.push({
-        id: `gr-${crypto.randomUUID().slice(0, 8)}`,
-        scope: r.scope,
-        targetId: r.targetId,
-        granteeUserId: r.requesterId,
-        status: "granted",
-        grantedBy: user.username,
-        grantedAt: new Date().toISOString()
-      });
+      tree.accessGrants.push({ id: `gr-${crypto.randomUUID().slice(0, 8)}`, scope: r.scope, targetId: r.targetId, granteeUserId: r.requesterId, status: "granted", grantedBy: user.username, grantedAt: new Date().toISOString() });
     }
     store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "access_decide", summary: `${approve ? "Approved" : "Denied"} ${r.scope} access for ${r.requesterName}` });
     store.save(tree, false);
@@ -199,17 +185,19 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/api/families") {
     const body = await parseBody(req).catch(() => ({}));
     const name = String(body.name || "").trim().slice(0, 60);
-    if (!name) return sendJson(res, 400, { ok: false, error: "Surname / family name required" });
+    if (!name) return sendJson(res, 400, { ok: false, error: "Surname / branch name required" });
     const palette = ["#34d399", "#fbbf24", "#38bdf8", "#f472b6", "#a78bfa"];
     const fam = {
       id: `fam-${crypto.randomUUID().slice(0, 6)}`,
       name,
+      branchLabel: String(body.branchLabel || `Branch ${tree.families.length + 1}`).trim().slice(0, 80),
+      lineageCode: String(body.lineageCode || `BR-${tree.families.length + 1}`).trim().slice(0, 24),
       clan: String(body.clan || "Gotra / Clan").trim().slice(0, 60),
       origin: String(body.origin || "").trim().slice(0, 80),
       color: /^#[0-9a-fA-F]{6}$/.test(String(body.color || "")) ? body.color : palette[tree.families.length % palette.length]
     };
     tree.families.push(fam);
-    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "create_family", entityType: "family", entityId: fam.id, summary: `Added surname ${name}` });
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "create_family", entityType: "family", entityId: fam.id, summary: `Added branch ${name} (${fam.branchLabel})` });
     await persistAndMaybeCloud(tree, false);
     return sendJson(res, 200, { ok: true, family: fam, snapshot: snap(user) });
   }
@@ -234,26 +222,20 @@ const server = http.createServer(async (req, res) => {
     const body = await parseBody(req).catch(() => ({}));
     const name = String(body.name || "").trim().slice(0, 80);
     if (!name) return sendJson(res, 400, { ok: false, error: "Name required" });
+    const sex = ["M", "F", "U"].includes(body.sex) ? body.sex : "U";
     const id = `p-${crypto.randomUUID().slice(0, 8)}`;
     const by = Number(body.birthYear) || null;
     const person = {
-      id,
-      name,
-      familyId: body.familyId || tree.families[0]?.id || "fam-sedhai",
-      maidenName: "",
-      sex: "U",
-      photoUrl: "",
-      publicDetails: false,
+      id, name,
+      familyId: body.familyId || tree.families[0]?.id || "fam-sedhai-a",
+      sex,
+      maidenName: sex === "F" ? String(body.maidenName || "").trim().slice(0, 60) : "",
+      nicknames: normalizeNicknames(body.nicknames),
+      photoUrl: "", publicDetails: false,
       birth: { yearFrom: by, yearTo: by, place: "", circa: false, unknown: !by },
       death: { living: true, yearFrom: null, yearTo: null, place: "", circa: false, unknown: true },
-      parents: [],
-      spouses: [],
-      profile: [],
-      events: [],
-      sources: [],
-      notes: "",
-      createdBy: user.username,
-      updatedBy: user.username
+      parents: [], spouses: [], profile: [], events: [], sources: [], notes: "",
+      createdBy: user.username, updatedBy: user.username
     };
     const anchor = tree.people.find((p) => p.id === body.anchorId);
     if (anchor && body.relation === "child") person.parents = [anchor.id];
@@ -273,6 +255,13 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.familyId === "string" && tree.families.some((f) => f.id === body.familyId)) p.familyId = body.familyId;
     if (typeof body.notes === "string") p.notes = body.notes.slice(0, 2000);
     if (typeof body.publicDetails === "boolean") p.publicDetails = body.publicDetails;
+    if (body.sex && ["M", "F", "U"].includes(body.sex)) p.sex = body.sex;
+    if (p.sex === "F") {
+      if (typeof body.maidenName === "string") p.maidenName = body.maidenName.trim().slice(0, 60);
+    } else {
+      p.maidenName = "";
+    }
+    if (body.nicknames !== undefined) p.nicknames = normalizeNicknames(body.nicknames);
     if (body.birthYear !== undefined) {
       const y = Number(body.birthYear) || null;
       p.birth = Object.assign({}, p.birth || {}, { yearFrom: y, yearTo: y, unknown: !y });
@@ -333,15 +322,7 @@ const server = http.createServer(async (req, res) => {
     const count = incoming.people.length;
     const threshold = Number(tree.governance?.massiveChangeThreshold || 5);
     if (!isAdmin || (tree.governance?.requireAdminApprovalOnMassiveChange && count >= threshold)) {
-      const item = {
-        id: `appr-${crypto.randomUUID().slice(0, 8)}`,
-        kind: "import_json",
-        requestedById: user.id,
-        requestedByName: user.username,
-        createdAt: new Date().toISOString(),
-        summary: `${count} people`,
-        payload: incoming
-      };
+      const item = { id: `appr-${crypto.randomUUID().slice(0, 8)}`, kind: "import_json", requestedById: user.id, requestedByName: user.username, createdAt: new Date().toISOString(), summary: `${count} people`, payload: incoming };
       tree.pendingApprovals.unshift(item);
       store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "import_queued", summary: `Queued import of ${count} people for admin preview` });
       store.save(tree, false);
@@ -349,8 +330,7 @@ const server = http.createServer(async (req, res) => {
     }
     store.writeSnapshot(tree, false);
     const next = normalizeTree(incoming);
-    next.users = tree.users;
-    next.sessions = tree.sessions;
+    next.users = tree.users; next.sessions = tree.sessions;
     store.setTree(next);
     store.appendAudit(store.getTree(), { actorId: user.id, actorName: user.username, role: user.role, action: "import_applied", summary: `Admin imported ${count} people` });
     await persistAndMaybeCloud(store.getTree(), true);
