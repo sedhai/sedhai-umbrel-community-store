@@ -9,8 +9,8 @@ const { resolveStorage, safeParseJson, hashPin, verifyPin, normalizeTree, create
 const { linkMembers, exportGedcom, buildSnapshot } = require("./lib/lineage");
 const { normalizeCloudBackupConfig, runCloudBackup } = require("./lib/cloudBackup");
 
-const APP_VERSION = "v5.1.0";
-const PORT = Number(process.env.PORT || 3860);
+const APP_VERSION = "v5.2.0";
+const PORT = Number(process.env.PORT || 3865);
 const PREFERRED_DATA_DIR = process.env.DATA_DIR || "/app/data";
 const ASSETS_DIR = process.env.ASSETS_DIR || path.join(__dirname, "..", "assets");
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
@@ -196,6 +196,40 @@ const server = http.createServer(async (req, res) => {
     store.save(tree, false);
     return sendJson(res, 200, { ok: true, snapshot: snap(user) });
   }
+  if (req.method === "POST" && url.pathname === "/api/families") {
+    const body = await parseBody(req).catch(() => ({}));
+    const name = String(body.name || "").trim().slice(0, 60);
+    if (!name) return sendJson(res, 400, { ok: false, error: "Surname / family name required" });
+    const palette = ["#34d399", "#fbbf24", "#38bdf8", "#f472b6", "#a78bfa"];
+    const fam = {
+      id: `fam-${crypto.randomUUID().slice(0, 6)}`,
+      name,
+      clan: String(body.clan || "Gotra / Clan").trim().slice(0, 60),
+      origin: String(body.origin || "").trim().slice(0, 80),
+      color: /^#[0-9a-fA-F]{6}$/.test(String(body.color || "")) ? body.color : palette[tree.families.length % palette.length]
+    };
+    tree.families.push(fam);
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "create_family", entityType: "family", entityId: fam.id, summary: `Added surname ${name}` });
+    await persistAndMaybeCloud(tree, false);
+    return sendJson(res, 200, { ok: true, family: fam, snapshot: snap(user) });
+  }
+  if (req.method === "POST" && url.pathname === "/api/alliances") {
+    const body = await parseBody(req).catch(() => ({}));
+    const ally = {
+      id: `ally-${crypto.randomUUID().slice(0, 6)}`,
+      type: String(body.type || "Marriage").slice(0, 40),
+      familyA: String(body.familyA || ""),
+      familyB: String(body.familyB || ""),
+      year: String(body.year || "").slice(0, 24),
+      place: String(body.place || "").slice(0, 80),
+      notes: String(body.notes || "").slice(0, 500),
+      createdBy: user.username
+    };
+    tree.alliances.unshift(ally);
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "create_alliance", entityType: "alliance", entityId: ally.id, summary: `Linked ${ally.type} alliance` });
+    await persistAndMaybeCloud(tree, false);
+    return sendJson(res, 200, { ok: true, alliance: ally, snapshot: snap(user) });
+  }
   if (req.method === "POST" && url.pathname === "/api/people") {
     const body = await parseBody(req).catch(() => ({}));
     const name = String(body.name || "").trim().slice(0, 80);
@@ -227,6 +261,28 @@ const server = http.createServer(async (req, res) => {
     store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "create_person", entityType: "person", entityId: id, summary: `Added ${name}` });
     await persistAndMaybeCloud(tree, false);
     return sendJson(res, 200, { ok: true, createdId: id, snapshot: snap(user, { focusId: id }) });
+  }
+  const personMatch = url.pathname.match(/^\/api\/people\/([a-zA-Z0-9-]+)$/);
+  if (req.method === "PATCH" && personMatch) {
+    const body = await parseBody(req).catch(() => ({}));
+    const p = tree.people.find((x) => x.id === personMatch[1]);
+    if (!p) return sendJson(res, 404, { ok: false, error: "Member not found" });
+    const canEdit = isAdmin || (p.createdBy && p.createdBy === user.username);
+    if (!canEdit) return sendJson(res, 403, { ok: false, error: "Only admin or record author can edit inline" });
+    if (typeof body.name === "string" && body.name.trim()) p.name = body.name.trim().slice(0, 80);
+    if (typeof body.familyId === "string" && tree.families.some((f) => f.id === body.familyId)) p.familyId = body.familyId;
+    if (typeof body.notes === "string") p.notes = body.notes.slice(0, 2000);
+    if (typeof body.publicDetails === "boolean") p.publicDetails = body.publicDetails;
+    if (body.birthYear !== undefined) {
+      const y = Number(body.birthYear) || null;
+      p.birth = Object.assign({}, p.birth || {}, { yearFrom: y, yearTo: y, unknown: !y });
+    }
+    if (typeof body.living === "boolean") p.death = Object.assign({}, p.death || {}, { living: body.living });
+    p.updatedBy = user.username;
+    p.updatedAt = new Date().toISOString();
+    store.appendAudit(tree, { actorId: user.id, actorName: user.username, role: user.role, action: "update_person", entityType: "person", entityId: p.id, summary: `Edited ${p.name} inline` });
+    await persistAndMaybeCloud(tree, false);
+    return sendJson(res, 200, { ok: true, snapshot: snap(user, { focusId: p.id }) });
   }
   if (req.method === "POST" && url.pathname === "/api/links") {
     const body = await parseBody(req).catch(() => ({}));
