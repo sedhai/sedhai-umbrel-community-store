@@ -10,7 +10,7 @@ function safeMkdir(dir) {
 }
 
 function probeWritable(dir) {
-  if (!safeMkdir(dir)) return false;
+  if (!dir || !safeMkdir(dir)) return false;
   const probe = path.join(dir, `.probe-${process.pid}-${Date.now()}`);
   try { fs.writeFileSync(probe, "ok", "utf8"); fs.unlinkSync(probe); return true; }
   catch { try { fs.unlinkSync(probe); } catch {} return false; }
@@ -31,7 +31,7 @@ function resolveStorage(preferredDataDir) {
       activeDir = dir;
       writable = true;
       if (dir !== preferredDataDir) {
-        warning = `Write fallback active: '${preferredDataDir}' not writable; using '${dir}'.`;
+        warning = `Write fallback active: '${preferredDataDir}' not writable; using '${dir}'. Run: sudo chown -R 1000:1000 ${preferredDataDir}`;
       }
       break;
     }
@@ -75,30 +75,41 @@ function verifyPin(pin, stored) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+function normalizeNicknames(val) {
+  if (Array.isArray(val)) return val.map((x) => String(x).trim()).filter(Boolean).slice(0, 12);
+  return String(val || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 12);
+}
+
 function defaultTree() {
   return {
-    version: 5,
+    version: 5.3,
     users: [],
     sessions: {},
+    allowSignup: true,
     families: [
-      { id: "fam-sedhai", name: "Sedhai", clan: "Gotra / Clan", origin: "Nepal", color: "#34d399" },
-      { id: "fam-allied", name: "Allied House", clan: "Matrimonial / Clan", origin: "Regional", color: "#fbbf24" }
+      { id: "fam-sedhai-a", name: "Sedhai", branchLabel: "Primary Branch (Unlinked)", lineageCode: "SED-1", clan: "Gotra / Clan", origin: "Nepal", color: "#34d399" },
+      { id: "fam-sedhai-b", name: "Sedhai", branchLabel: "Separate Line (Same Surname)", lineageCode: "SED-2", clan: "Gotra / Clan", origin: "Regional", color: "#38bdf8" },
+      { id: "fam-allied", name: "Allied House", branchLabel: "Matrimonial Alliance", lineageCode: "ALY-1", clan: "Clan", origin: "Regional", color: "#fbbf24" }
     ],
     alliances: [
       {
         id: "ally-1",
         type: "Marriage",
-        familyA: "fam-sedhai",
+        familyA: "fam-sedhai-a",
         familyB: "fam-allied",
         personA: "p-me",
         personB: "p-spouse",
         year: "c. 2016",
         place: "Sydney",
-        notes: "Primary inter-family marriage alliance."
+        notes: "Primary inter-family marriage alliance.",
+        createdBy: "system"
       }
     ],
     categories: ["Core Bio", "Migration", "Occupation", "Stories", "Heirlooms", "Medical", "Sources"],
     livingPrivacy: true,
+    nameOnlyByDefault: true,
+    accessGrants: [],
+    accessRequests: [],
     governance: {
       massiveChangeThreshold: 5,
       requireAdminPreviewOnImport: true,
@@ -113,10 +124,12 @@ function defaultTree() {
       {
         id: "p-gp",
         name: "Grandparent Example",
-        familyId: "fam-sedhai",
+        familyId: "fam-sedhai-a",
         maidenName: "",
+        nicknames: [],
         sex: "M",
         photoUrl: "",
+        publicDetails: false,
         birth: { yearFrom: 1938, yearTo: 1942, place: "Kathmandu", circa: true, unknown: false },
         death: { living: false, yearFrom: 2018, yearTo: 2018, place: "Sydney", circa: false, unknown: false },
         parents: [],
@@ -131,10 +144,12 @@ function defaultTree() {
       {
         id: "p-par",
         name: "Parent Example",
-        familyId: "fam-sedhai",
+        familyId: "fam-sedhai-a",
         maidenName: "",
+        nicknames: [],
         sex: "F",
         photoUrl: "",
+        publicDetails: false,
         birth: { yearFrom: 1962, yearTo: 1962, place: "Kathmandu", circa: false, unknown: false },
         death: { living: true, yearFrom: null, yearTo: null, place: "", circa: false, unknown: true },
         parents: ["p-gp"],
@@ -149,10 +164,12 @@ function defaultTree() {
       {
         id: "p-me",
         name: "You (Starter Node)",
-        familyId: "fam-sedhai",
+        familyId: "fam-sedhai-a",
         maidenName: "",
+        nicknames: [],
         sex: "U",
         photoUrl: "",
+        publicDetails: false,
         birth: { yearFrom: 1988, yearTo: 1988, place: "Sydney", circa: false, unknown: false },
         death: { living: true, yearFrom: null, yearTo: null, place: "", circa: false, unknown: true },
         parents: ["p-par"],
@@ -169,8 +186,10 @@ function defaultTree() {
         name: "Spouse / Allied Member",
         familyId: "fam-allied",
         maidenName: "",
+        nicknames: [],
         sex: "U",
         photoUrl: "",
+        publicDetails: false,
         birth: { yearFrom: 1989, yearTo: 1991, place: "Melbourne", circa: true, unknown: false },
         death: { living: true, yearFrom: null, yearTo: null, place: "", circa: false, unknown: true },
         parents: [],
@@ -190,34 +209,55 @@ function defaultTree() {
 function normalizeTree(raw) {
   const base = defaultTree();
   if (!raw || typeof raw !== "object") return base;
-  const families = Array.isArray(raw.families) && raw.families.length ? raw.families : base.families;
+  const families = Array.isArray(raw.families) && raw.families.length
+    ? raw.families.map((f, i) => Object.assign({
+        branchLabel: `Branch ${i + 1}`,
+        lineageCode: `BR-${i + 1}`,
+        clan: "Gotra / Clan",
+        origin: "",
+        color: "#34d399"
+      }, f))
+    : base.families;
   const defaultFamId = families[0].id;
   const users = Array.isArray(raw.users)
     ? raw.users.map((u, idx) => Object.assign({ role: idx === 0 ? "admin" : "member" }, u))
     : [];
   const people = Array.isArray(raw.people) && raw.people.length
-    ? raw.people.map((p) => Object.assign({
-        familyId: defaultFamId,
-        maidenName: "",
-        sex: "U",
-        photoUrl: "",
-        profile: [],
-        events: [],
-        sources: [],
-        notes: "",
-        createdBy: "system",
-        updatedBy: "system"
-      }, p))
+    ? raw.people.map((p) => {
+        const sex = ["M", "F", "U"].includes(p.sex) ? p.sex : "U";
+        return Object.assign({
+          familyId: defaultFamId,
+          maidenName: "",
+          nicknames: [],
+          sex: "U",
+          photoUrl: "",
+          publicDetails: false,
+          profile: [],
+          events: [],
+          sources: [],
+          notes: "",
+          createdBy: "system",
+          updatedBy: "system"
+        }, p, {
+          sex,
+          maidenName: sex === "F" ? String(p.maidenName || "").trim() : "",
+          nicknames: normalizeNicknames(p.nicknames)
+        });
+      })
     : base.people;
 
   return Object.assign(base, raw, {
-    version: Number(raw.version || 5),
+    version: Number(raw.version || 5.3),
     users,
     sessions: raw.sessions && typeof raw.sessions === "object" ? raw.sessions : {},
+    allowSignup: raw.allowSignup !== undefined ? Boolean(raw.allowSignup) : true,
     families,
     alliances: Array.isArray(raw.alliances) ? raw.alliances : [],
     categories: Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
     livingPrivacy: raw.livingPrivacy !== undefined ? Boolean(raw.livingPrivacy) : true,
+    nameOnlyByDefault: raw.nameOnlyByDefault !== undefined ? Boolean(raw.nameOnlyByDefault) : true,
+    accessGrants: Array.isArray(raw.accessGrants) ? raw.accessGrants : [],
+    accessRequests: Array.isArray(raw.accessRequests) ? raw.accessRequests : [],
     governance: Object.assign({}, base.governance, raw.governance || {}),
     autoBackup: Object.assign({ enabled: true, intervalSeconds: 120, keepCount: 40, lastAutoAt: "" }, raw.autoBackup || {}),
     cloudBackup: normalizeCloudBackupConfig(raw.cloudBackup),
@@ -279,7 +319,7 @@ function createStore(storage) {
   }
 
   function save(target, snap = false) {
-    target.version = Number(target.version || 5) + 1;
+    target.version = Number(target.version || 5.3) + 1;
     target.updatedAt = new Date().toISOString();
     if (!storage.writable) return;
     const serialized = JSON.stringify(target, null, 2);
@@ -341,4 +381,4 @@ function createStore(storage) {
   };
 }
 
-module.exports = { resolveStorage, safeParseJson, hashPin, verifyPin, normalizeTree, createStore };
+module.exports = { resolveStorage, safeParseJson, hashPin, verifyPin, normalizeNicknames, normalizeTree, createStore };
