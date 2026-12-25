@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <link rel="icon" type="image/svg+xml" href="/assets/icon.svg"/>
-<title>Sedhai Lineage v5.2.0</title>
+<title>Sedhai Lineage v5.3.0</title>
 <style>
 :root{--bg:#0b1110;--panel:#131c1a;--card:#1b2724;--border:rgba(255,255,255,.16);--text:#f5f9f7;--muted:#b4c4be;--mint:#34d399;--gold:#fbbf24;--sky:#38bdf8;--rose:#fb7185}
 body.elder{font-size:18px}
@@ -15,7 +15,7 @@ header{position:sticky;top:0;z-index:10;background:rgba(11,17,16,.95);backdrop-f
 .tab-btn.active{background:var(--mint);color:#05261b;border-color:var(--mint)}
 .flow-stage{position:relative;overflow:auto;background:#0d1412;border:1px solid var(--border);border-radius:14px;padding:14px;min-height:460px}
 .flow-tier{position:relative;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:18px 0;z-index:2}
-.flow-card{width:236px;background:var(--card);border:1.5px solid var(--border);border-radius:12px;padding:10px;text-align:left}
+.flow-card{width:254px;background:var(--card);border:1.5px solid var(--border);border-radius:12px;padding:10px;text-align:left}
 .flow-card.focus{border-color:var(--mint);box-shadow:0 0 0 2px rgba(52,211,153,.28)}
 .flow-card.drag-over{border-color:var(--sky);background:#17323b}
 .flow-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
@@ -38,9 +38,9 @@ button.danger{background:rgba(251,113,133,.18);color:var(--rose);border:1px soli
 @media print{header,main{display:none !important}.print-sheet{display:block !important}@page{size:A4 landscape;margin:8mm}}
 </style></head><body>
 <header>
-  <div class="brand"><img src="/assets/icon.svg" alt="Logo"/><strong>Sedhai Lineage</strong> <span class="pill">v5.2.0</span> <span id="roleBadge" class="pill" style="color:var(--gold);display:none"></span> <span id="syncMeta" class="muted"></span></div>
+  <div class="brand"><img src="/assets/icon.svg" alt="Logo"/><strong>Sedhai Lineage</strong> <span class="pill">v5.3.0</span> <span id="roleBadge" class="pill" style="color:var(--gold);display:none"></span> <span id="syncMeta" class="muted"></span></div>
   <div id="authHeaderControls" class="row" style="margin:0;display:none">
-    <select id="familyFilter"><option value="">All Surnames</option></select>
+    <select id="familyFilter"><option value="">All Branches</option></select>
     <select id="focusSelect"></select>
     <label class="muted">Up <input id="upGens" type="number" min="0" max="6" value="3" style="width:54px"/></label>
     <label class="muted">Down <input id="downGens" type="number" min="0" max="6" value="2" style="width:54px"/></label>
@@ -53,82 +53,55 @@ button.danger{background:rgba(251,113,133,.18);color:var(--rose);border:1px soli
 <main class="wrap">
   <div id="warn" class="warn" style="display:none"></div>
   <div id="toast" class="ok" style="display:none"></div>
-
-  <div id="authPanel" class="panel" style="max-width:460px;margin:32px auto">
+  <div id="authPanel" class="panel" style="max-width:480px;margin:32px auto">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
       <img src="/assets/icon.svg" alt="Sedhai Lineage" width="44" height="44" style="border-radius:12px"/>
       <div><h2 style="margin:0">Sedhai Lineage — Locked Preview</h2><div id="previewMeta" class="muted">Checking preview…</div></div>
     </div>
     <p id="previewMessage" class="muted" style="margin:0 0 12px"></p>
+    <div class="row" id="authModeTabs" style="display:none">
+      <button class="tab-btn active" data-auth-mode="login" type="button">Login</button>
+      <button class="tab-btn" data-auth-mode="signup" type="button">User Sign Up</button>
+    </div>
     <form id="authForm" style="display:grid;gap:10px">
       <input id="u" required placeholder="Username"/>
       <input id="p" type="password" required placeholder="PIN (4+ digits)" minlength="4"/>
       <button id="authBtn" type="submit">Continue</button>
     </form>
   </div>
-
   <div id="app" style="display:none">
     <div class="nav-tabs">
       <button class="tab-btn active" data-tab="flow" type="button">Flow Chart (Editable)</button>
       <button class="tab-btn" data-tab="families" type="button">Surname Directory &amp; Alliances</button>
       <button class="tab-btn" data-tab="governance" type="button">Backups, Approvals &amp; Audit</button>
     </div>
-
     <section id="viewFlow" class="panel">
+      <div id="homonymBanner" class="warn" style="display:none"></div>
       <div class="row" style="justify-content:space-between">
-        <div>
-          <h3 style="margin:0">Editable Lineage Flow Chart — <span id="focusName"></span></h3>
-          <div class="muted">Drag one card onto another to link child/parent; click Edit Inline to modify on canvas; name-only cards show request buttons.</div>
-        </div>
+        <div><h3 style="margin:0">Editable Lineage Flow Chart — <span id="focusName"></span></h3><div class="muted">Drag one card onto another to link; same surname in different branches is NOT assumed related.</div></div>
         <div class="row" style="margin:0">
-          <input id="quickName" placeholder="New member name"/>
+          <input id="quickName" placeholder="Full name"/>
+          <select id="quickSex"><option value="U">Sex?</option><option value="M">Male</option><option value="F">Female</option></select>
+          <input id="quickMaiden" placeholder="Maiden last name (women)" style="display:none;width:150px"/>
+          <input id="quickNick" placeholder="Nicknames (comma)" style="width:140px"/>
           <button id="quickAddChildBtn" type="button">+ Child to Focus</button>
-          <button id="saveBrowserCopyBtn" class="ghost" type="button">Save Browser Copy</button>
         </div>
       </div>
-      <div id="flowStage" class="flow-stage">
-        <svg id="flowLinks" class="flow-links"></svg>
-        <div id="flowTiers"></div>
-      </div>
+      <div id="flowStage" class="flow-stage"><svg id="flowLinks" class="flow-links"></svg><div id="flowTiers"></div></div>
     </section>
-
     <section id="viewFamilies" class="panel" style="display:none">
-      <h3 style="margin:0 0 10px">Full-Page Surname &amp; Family Directory</h3>
-      <div class="row">
-        <input id="famName" placeholder="Surname / Family name (e.g. Sedhai, Sharma)" style="flex:1"/>
-        <input id="famClan" placeholder="Gotra / Clan"/>
-        <input id="famOrigin" placeholder="Origin / District"/>
-        <input id="famColor" type="color" value="#34d399"/>
-        <button id="addFamBtn" type="button">+ Add Surname</button>
-      </div>
+      <h3 style="margin:0 0 10px">Full-Page Surname &amp; Branch Directory</h3>
+      <div class="row"><input id="famName" placeholder="Surname (e.g. Sedhai)" style="flex:1"/><input id="famBranch" placeholder="Branch label (e.g. Line #1)"/><input id="famCode" placeholder="Code (e.g. SED-1)" style="width:110px"/><input id="famOrigin" placeholder="Origin"/><input id="famColor" type="color" value="#34d399"/><button id="addFamBtn" type="button">+ Add Branch</button></div>
       <div id="familyCards" class="fam-grid" style="margin:12px 0"></div>
-
       <h3 style="margin:18px 0 8px">Cross-Family Alliances (Marriage / Clan / Adoption)</h3>
-      <div class="row">
-        <select id="allyType"><option>Marriage</option><option>Clan Pact</option><option>Adoption</option><option>Godparent</option></select>
-        <select id="allyFamA"></select>
-        <select id="allyFamB"></select>
-        <input id="allyYear" placeholder="Year / c." style="width:110px"/>
-        <input id="allyPlace" placeholder="Place" style="width:150px"/>
-        <button id="addAllyBtn" type="button">Link Alliance</button>
-      </div>
+      <div class="row"><select id="allyType"><option>Marriage</option><option>Clan Pact</option><option>Adoption</option><option>Godparent</option></select><select id="allyFamA"></select><select id="allyFamB"></select><input id="allyYear" placeholder="Year / c." style="width:110px"/><input id="allyPlace" placeholder="Place" style="width:150px"/><button id="addAllyBtn" type="button">Link Alliance</button></div>
       <div id="alliancesFullList"></div>
     </section>
-
     <section id="viewGovernance" style="display:none">
+      <div class="panel" id="adminSettingsPanel" style="display:none"><h3 style="margin:0 0 6px">Admin Access &amp; Storage</h3><div class="row"><label class="muted"><input id="allowSignupChk" type="checkbox"/> Allow User Sign Up</label><label class="muted"><input id="nameOnlyChk" type="checkbox"/> Name-Only Default</label><button id="saveSettingsBtn" class="mini" type="button">Save Settings</button></div><div class="muted">Fix bind-mount warning: <code>sudo chown -R 1000:1000 ~/umbrel/app-data/sedhai-lineage/data</code></div></div>
       <div class="panel"><h3 style="margin:0 0 6px">Access Requests</h3><div id="accessRequestsBox" class="muted">None</div></div>
       <div class="panel"><h3 style="margin:0 0 6px">Pending Import / Change Approvals</h3><div id="approvalsBox" class="muted">None</div></div>
-      <div class="panel">
-        <h3 style="margin:0 0 6px">Backup, Export &amp; Governed Import</h3>
-        <div class="row">
-          <button id="exportJsonBtn" class="ghost" type="button">Export JSON</button>
-          <button id="exportGedBtn" class="ghost" type="button">Export GEDCOM</button>
-          <button id="snapBtn" class="ghost" type="button">Server Snapshot</button>
-          <input id="importFile" type="file" accept=".json,application/json"/>
-          <button id="previewImportBtn" type="button">Preview &amp; Submit Import</button>
-        </div>
-        <div id="importPreviewBox" class="muted"></div>
-      </div>
+      <div class="panel"><h3 style="margin:0 0 6px">Backup, Export &amp; Governed Import</h3><div class="row"><button id="exportJsonBtn" class="ghost" type="button">Export JSON</button><button id="exportGedBtn" class="ghost" type="button">Export GEDCOM</button><button id="snapBtn" class="ghost" type="button">Server Snapshot</button><input id="importFile" type="file" accept=".json,application/json"/><button id="previewImportBtn" type="button">Preview &amp; Submit Import</button></div><div id="importPreviewBox" class="muted"></div></div>
       <div class="panel"><h3 style="margin:0 0 6px">Audit Log &amp; Spam Cleanup</h3><div id="auditBox"></div></div>
     </section>
   </div>
@@ -136,183 +109,30 @@ button.danger{background:rgba(251,113,133,.18);color:var(--rose);border:1px soli
 <section id="printSheet" class="print-sheet"></section>
 <script>(function(){
   const K="sedhai_lineage_v5_tok", CACHE="sedhai_lineage_v5_cache";
-  let tok=localStorage.getItem(K)||"", st=null, selectedId="", editingId="", draggedId="", activeTab="flow", pendingImport=null;
-
-  function clearLock(msg){
-    tok="";st=null;selectedId="";editingId="";pendingImport=null;
-    try{localStorage.removeItem(K);localStorage.removeItem(CACHE)}catch{}
-    document.getElementById("app").style.display="none";
-    document.getElementById("authHeaderControls").style.display="none";
-    document.getElementById("roleBadge").style.display="none";
-    document.getElementById("syncMeta").textContent="Locked";
-    document.getElementById("authPanel").style.display="block";
-    document.getElementById("printSheet").innerHTML="";
-    if(msg)document.getElementById("previewMessage").textContent=msg;
-  }
+  let tok=localStorage.getItem(K)||"", st=null, selectedId="", editingId="", draggedId="", activeTab="flow", authMode="login", hasUsers=true, allowSignup=true, pendingImport=null;
+  function clearLock(msg){tok="";st=null;selectedId="";editingId="";pendingImport=null;try{localStorage.removeItem(K);localStorage.removeItem(CACHE)}catch{}document.getElementById("app").style.display="none";document.getElementById("authHeaderControls").style.display="none";document.getElementById("roleBadge").style.display="none";document.getElementById("syncMeta").textContent="Locked";document.getElementById("authPanel").style.display="block";document.getElementById("printSheet").innerHTML="";if(msg)document.getElementById("previewMessage").textContent=msg}
   function toast(m){const el=document.getElementById("toast");el.textContent=m;el.style.display="block";setTimeout(()=>el.style.display="none",3000)}
-  async function api(u,m,b){
-    const h={"Content-Type":"application/json"};if(tok)h["x-session-token"]=tok;
-    const r=await fetch(u,{method:m||"GET",headers:h,body:b?JSON.stringify(b):undefined});
-    if(r.status===401&&u!=="/api/auth/login"&&u!=="/api/auth/setup"){clearLock("Session expired. Sign in again.");return{ok:false,unauthorized:true}}
-    if(u==="/api/export/gedcom")return r.text();return r.json();
-  }
+  async function api(u,m,b){const h={"Content-Type":"application/json"};if(tok)h["x-session-token"]=tok;const r=await fetch(u,{method:m||"GET",headers:h,body:b?JSON.stringify(b):undefined});if(r.status===401&&u!=="/api/auth/login"&&u!=="/api/auth/setup"&&u!=="/api/auth/signup"){clearLock("Session expired. Sign in again.");return{ok:false,unauthorized:true}}if(u==="/api/export/gedcom")return r.text();return r.json()}
   function downloadJsonFile(obj,name){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"}));a.download=name;a.click()}
-  function setTab(t){
-    activeTab=t;
-    document.querySelectorAll(".tab-btn").forEach(b=>b.classList.toggle("active",b.dataset.tab===t));
-    document.getElementById("viewFlow").style.display=t==="flow"?"block":"none";
-    document.getElementById("viewFamilies").style.display=t==="families"?"block":"none";
-    document.getElementById("viewGovernance").style.display=t==="governance"?"block":"none";
-    if(t==="flow")requestAnimationFrame(drawConnectors);
-  }
-  function drawConnectors(){
-    const stage=document.getElementById("flowStage"),svg=document.getElementById("flowLinks");
-    if(!stage||!svg||!st)return;
-    svg.setAttribute("viewBox","0 0 "+stage.scrollWidth+" "+stage.scrollHeight);
-    const sRect=stage.getBoundingClientRect();
-    const cards=Array.from(stage.querySelectorAll(".flow-card"));
-    const byId=new Map(cards.map(el=>[el.dataset.id,el]));
-    const parts=[];
-    (st.people||[]).forEach(p=>{
-      const childEl=byId.get(p.id);if(!childEl)return;
-      const cR=childEl.getBoundingClientRect();
-      const cx=cR.left-sRect.left+stage.scrollLeft+cR.width/2;
-      const cy=cR.top-sRect.top+stage.scrollTop;
-      (p.parents||[]).forEach(pid=>{
-        const parEl=byId.get(pid);if(!parEl)return;
-        const pR=parEl.getBoundingClientRect();
-        const px=pR.left-sRect.left+stage.scrollLeft+pR.width/2;
-        const py=pR.bottom-sRect.top+stage.scrollTop;
-        const mid=(py+cy)/2;
-        parts.push('<path d="M '+px+' '+py+' C '+px+' '+mid+', '+cx+' '+mid+', '+cx+' '+cy+'" fill="none" stroke="#34d399" stroke-width="2" opacity="0.65"/>');
-      });
-    });
-    svg.innerHTML=parts.join("");
-  }
-  function renderFlow(){
-    const per=st.perspective||{};document.getElementById("focusName").textContent=per.focus?.name||"";
-    const tiersEl=document.getElementById("flowTiers");tiersEl.innerHTML="";
-    const isAdmin=st.user?.role==="admin";
-    const makeTier=(label,list)=>{
-      if(!list||!list.length)return;
-      const wrap=document.createElement("div");
-      wrap.innerHTML='<div class="muted" style="text-align:center">'+label+'</div>';
-      const row=document.createElement("div");row.className="flow-tier";
-      list.forEach(p=>{
-        const card=document.createElement("div");
-        card.className="flow-card"+(p.id===st.focusId?" focus":"");
-        card.dataset.id=p.id;card.draggable=true;
-        card.ondragstart=()=>draggedId=p.id;
-        card.ondragover=e=>{e.preventDefault();card.classList.add("drag-over")};
-        card.ondragleave=()=>card.classList.remove("drag-over");
-        card.ondrop=async e=>{e.preventDefault();card.classList.remove("drag-over");if(!draggedId||draggedId===p.id)return;const d=await api("/api/links","POST",{sourceId:draggedId,targetId:p.id,relation:"child"});if(d.ok){st=d.snapshot;render();toast("Linked in flow chart")}};
-        let html='<div><span class="fam-dot" style="background:'+p.familyColor+'"></span><strong>'+p.name+'</strong></div><div class="muted">'+p.familyName+" • "+p.spanLabel+"</div>";
-        if(p.redacted){
-          html+='<div class="row" style="margin-top:6px"><button class="ghost mini" data-req="person" data-id="'+p.id+'" type="button">Request Member</button><button class="ghost mini" data-req="family" data-id="'+p.familyId+'" type="button">Request Family</button></div>';
-        }else{
-          html+='<div class="row" style="margin-top:6px"><button class="ghost mini" data-focus="'+p.id+'" type="button">Focus</button><button class="ghost mini" data-edit="'+p.id+'" type="button">Edit Inline</button></div>';
-          if(editingId===p.id&&(isAdmin||p.createdBy===st.user?.username)){
-            const by=p.birth?.yearFrom||"";
-            html+='<div class="inline-edit"><input data-ename="'+p.id+'" value="'+p.name.replace(/"/g,"&quot;")+'"/><input data-eyear="'+p.id+'" type="number" placeholder="Birth yr" value="'+by+'"/><label class="muted"><input type="checkbox" data-epub="'+p.id+'" '+(p.publicDetails?"checked":"")+'/> Public details</label><button class="mini" data-save="'+p.id+'" type="button">Save Inline</button></div>';
-          }
-        }
-        card.innerHTML=html;
-        card.onclick=async e=>{
-          const reqScope=e.target.dataset?.req;if(reqScope){await api("/api/access-requests","POST",{scope:reqScope,targetId:e.target.dataset.id});toast("Access requested");return}
-          const foc=e.target.dataset?.focus;if(foc){selectedId=foc;refresh(true);return}
-          const ed=e.target.dataset?.edit;if(ed){editingId=editingId===ed?"":ed;renderFlow();drawConnectors();return}
-          const sv=e.target.dataset?.save;
-          if(sv){
-            const name=card.querySelector("[data-ename]").value.trim();
-            const birthYear=Number(card.querySelector("[data-eyear]").value)||null;
-            const publicDetails=card.querySelector("[data-epub]").checked;
-            const d=await api("/api/people/"+encodeURIComponent(sv),"PATCH",{name,birthYear,publicDetails});
-            if(d.ok){editingId="";st=d.snapshot;render();toast("Saved inline")}
-          }
-        };
-        row.appendChild(card);
-      });
-      wrap.appendChild(row);tiersEl.appendChild(wrap);
-    };
-    (per.ancestorTiers||[]).slice().reverse().forEach(t=>makeTier(t.label,t.people));
-    makeTier("Focus & Spouses",(per.focus?[per.focus]:[]).concat(per.spouses||[]));
-    (per.descendantTiers||[]).forEach(t=>makeTier(t.label,t.people));
-    requestAnimationFrame(drawConnectors);
-  }
-  function renderFamiliesPage(){
-    const conns=st.familyConnections||[];
-    const grid=document.getElementById("familyCards");grid.innerHTML="";
-    (st.families||[]).forEach(f=>{
-      const count=(st.people||[]).filter(p=>p.familyId===f.id).length;
-      const links=conns.filter(c=>c.familyA===f.id||c.familyB===f.id);
-      const card=document.createElement("div");card.className="fam-card";
-      card.innerHTML='<div><span class="fam-dot" style="background:'+f.color+'"></span><strong>'+f.name+'</strong> <span class="pill">'+count+' members</span></div><div class="muted">'+(f.clan||"")+" • "+(f.origin||"")+'</div><div class="muted" style="margin-top:6px">Links: '+(links.map(l=>l.familyA===f.id?l.familyBName:l.familyAName).join(", ")||"None")+"</div>";
-      grid.appendChild(card);
-    });
-    const famMap=new Map((st.families||[]).map(f=>[f.id,f.name]));
-    const al=document.getElementById("alliancesFullList");al.innerHTML="";
-    (st.alliances||[]).forEach(a=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+a.type+"</strong>: "+(famMap.get(a.familyA)||a.familyA)+" ↔ "+(famMap.get(a.familyB)||a.familyB)+' <span class="muted">'+(a.year||"")+" "+(a.place||"")+"</span></div>";al.appendChild(row)});
-  }
-  function renderPrintSheet(){
-    if(!tok||!st)return;
-    const per=st.perspective||{};const focus=per.focus||{};
-    const famName=focus.familyName||"Family";
-    const printedAt=new Date().toLocaleString();
-    let html='<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f766e;padding-bottom:8px;margin-bottom:10px"><div style="display:flex;align-items:center;gap:10px"><img src="/assets/icon.svg" width="36" height="36" alt=""/><div><strong>'+famName+" — "+(focus.name||"")+'</strong><div style="font-size:11px;color:#475569">Up '+st.upGens+" gen • Down "+st.downGens+" gen • Printed: "+printedAt+'</div></div></div><div style="font-size:11px;color:#0f766e">Sedhai Lineage v5.2.0</div></div>';
-    const addPrintTier=(list,isFocus)=>{if(!list||!list.length)return;html+='<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:6px 0">';list.forEach(p=>{html+='<div style="border:'+(isFocus?"2px solid #0f766e":"1px solid #cbd5e1")+';border-radius:6px;padding:5px 7px;min-width:128px;max-width:170px;font-size:10px;background:'+(isFocus?"#ecfdf5":"#f8fafc")+'"><strong>'+p.name+"</strong><div>"+p.familyName+" • "+p.spanLabel+"</div></div>"});html+="</div>"};
-    (per.ancestorTiers||[]).slice().reverse().forEach(t=>addPrintTier(t.people,false));
-    addPrintTier((per.focus?[per.focus]:[]).concat(per.spouses||[]),true);
-    (per.descendantTiers||[]).forEach(t=>addPrintTier(t.people,false));
-    document.getElementById("printSheet").innerHTML=html;
-  }
-  function render(){
-    if(!tok||!st){clearLock();return}
-    document.getElementById("authPanel").style.display="none";
-    document.getElementById("app").style.display="block";
-    document.getElementById("authHeaderControls").style.display="flex";
-    const badge=document.getElementById("roleBadge");badge.textContent=(st.user?.role||"member").toUpperCase();badge.style.display="inline-block";
-    document.getElementById("syncMeta").textContent="v"+st.version+" • "+st.people.length+" members";
-    const fill=(el,all)=>{const prev=el.value;el.innerHTML=all?'<option value="">All Surnames</option>':"";(st.families||[]).forEach(f=>{const o=document.createElement("option");o.value=f.id;o.textContent=f.name;el.appendChild(o)});if(prev)el.value=prev};
-    fill(document.getElementById("familyFilter"),true);fill(document.getElementById("allyFamA"),false);fill(document.getElementById("allyFamB"),false);
-    const fs=document.getElementById("focusSelect");fs.innerHTML="";
-    (st.people||[]).forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.name+" ("+p.familyName+")";if(p.id===st.focusId)o.selected=true;fs.appendChild(o)});
-    renderFlow();renderFamiliesPage();renderPrintSheet();
-    const reqBox=document.getElementById("accessRequestsBox");reqBox.innerHTML="";
-    (st.accessRequests||[]).forEach(r=>{
-      const row=document.createElement("div");row.className="log-row";
-      row.innerHTML="<div><strong>"+r.requesterName+"</strong> → "+r.scope+" <code>"+r.targetId+'</code> <span class="pill">'+r.status+"</span></div>";
-      if(st.user?.role==="admin"&&r.status==="pending"){const b=document.createElement("button");b.className="mini";b.textContent="Approve";b.onclick=async()=>{const d=await api("/api/access-requests/"+r.id+"/decide","POST",{decision:"approve"});if(d.ok){st=d.snapshot;render()}};row.appendChild(b)}
-      reqBox.appendChild(row);
-    });
-    const ap=document.getElementById("approvalsBox");ap.innerHTML="";
-    if(!st.pendingApprovals?.length)ap.textContent="No pending approvals.";
-    else st.pendingApprovals.forEach(item=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+item.kind+"</strong> by "+item.requestedByName+" ("+item.summary+")</div>";if(st.user?.role==="admin"){const b1=document.createElement("button");b1.className="mini";b1.textContent="Approve";b1.onclick=async()=>{const r=await api("/api/approvals/"+item.id+"/decide","POST",{decision:"approve"});if(r.ok){st=r.snapshot;render()}};const b2=document.createElement("button");b2.className="mini danger";b2.textContent="Reject";b2.onclick=async()=>{const r=await api("/api/approvals/"+item.id+"/decide","POST",{decision:"reject"});if(r.ok){st=r.snapshot;render()}};row.appendChild(b1);row.appendChild(b2)}ap.appendChild(row)});
-    const ab=document.getElementById("auditBox");ab.innerHTML="";
-    (st.auditLog||[]).slice(0,25).forEach(e=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+e.actorName+"</strong> — "+e.summary+"</div>";ab.appendChild(row)});
-  }
-  async function refresh(quiet){
-    if(!tok){clearLock();return}
-    const fam=document.getElementById("familyFilter").value||"";
-    const focus=selectedId||st?.focusId||"";
-    const up=document.getElementById("upGens").value||3;const down=document.getElementById("downGens").value||2;
-    const d=await api("/api/state?focusId="+encodeURIComponent(focus)+"&familyId="+encodeURIComponent(fam)+"&upGens="+up+"&downGens="+down);
-    if(d?.ok){st=d.snapshot;try{localStorage.setItem(CACHE,JSON.stringify(st))}catch{}render();if(!quiet)toast("Synced")}
-  }
-  async function boot(){
-    clearLock();
-    const p=await(await fetch("/api/preview",{cache:"no-store"})).json().catch(()=>({}));
-    if(p?.ok){document.getElementById("previewMeta").textContent=(p.preview?.familiesCount||0)+" surnames • "+(p.preview?.alliancesCount||0)+" alliances";document.getElementById("previewMessage").textContent=p.preview?.message||"";document.getElementById("authBtn").textContent=p.hasUsers?"PIN Login":"Create Admin Account"}
-    document.getElementById("authForm").onsubmit=async e=>{e.preventDefault();const d=await api(p.hasUsers?"/api/auth/login":"/api/auth/setup","POST",{username:u.value.trim(),pin:p.value.trim()});if(d.ok){tok=d.token;localStorage.setItem(K,tok);st=d.snapshot;render()}else{clearLock();alert(d.error||"Auth failed")}};
-  }
-  document.querySelectorAll(".tab-btn").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
-  document.getElementById("quickAddChildBtn").onclick=async()=>{const name=document.getElementById("quickName").value.trim();if(!name)return;const d=await api("/api/people","POST",{name,familyId:st.perspective?.focus?.familyId,anchorId:st.focusId,relation:"child"});if(d.ok){document.getElementById("quickName").value="";st=d.snapshot;render();toast("Added child")}};
-  document.getElementById("saveBrowserCopyBtn").onclick=()=>{if(!tok||!st)return;downloadJsonFile(st,"sedhai-lineage-browser-copy.json");toast("Downloaded browser copy")};
+  function setTab(t){activeTab=t;document.querySelectorAll(".tab-btn[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===t));document.getElementById("viewFlow").style.display=t==="flow"?"block":"none";document.getElementById("viewFamilies").style.display=t==="families"?"block":"none";document.getElementById("viewGovernance").style.display=t==="governance"?"block":"none";if(t==="flow")requestAnimationFrame(drawConnectors)}
+  function drawConnectors(){const stage=document.getElementById("flowStage"),svg=document.getElementById("flowLinks");if(!stage||!svg||!st)return;svg.setAttribute("viewBox","0 0 "+stage.scrollWidth+" "+stage.scrollHeight);const sRect=stage.getBoundingClientRect();const cards=Array.from(stage.querySelectorAll(".flow-card"));const byId=new Map(cards.map(el=>[el.dataset.id,el]));const parts=[];(st.people||[]).forEach(p=>{const childEl=byId.get(p.id);if(!childEl)return;const cR=childEl.getBoundingClientRect();const cx=cR.left-sRect.left+stage.scrollLeft+cR.width/2;const cy=cR.top-sRect.top+stage.scrollTop;(p.parents||[]).forEach(pid=>{const parEl=byId.get(pid);if(!parEl)return;const pR=parEl.getBoundingClientRect();const px=pR.left-sRect.left+stage.scrollLeft+pR.width/2;const py=pR.bottom-sRect.top+stage.scrollTop;const mid=(py+cy)/2;parts.push("<path d=\"M "+px+" "+py+" C "+px+" "+mid+", "+cx+" "+mid+", "+cx+" "+cy+"\" fill=\"none\" stroke=\"#34d399\" stroke-width=\"2\" opacity=\"0.65\"/>")})});svg.innerHTML=parts.join("")}
+  function renderFlow(){const per=st.perspective||{};document.getElementById("focusName").textContent=per.focus?.displayName||per.focus?.name||"";const tiersEl=document.getElementById("flowTiers");tiersEl.innerHTML="";const isAdmin=st.user?.role==="admin";const makeTier=(label,list)=>{if(!list||!list.length)return;const wrap=document.createElement("div");wrap.innerHTML="<div class=\"muted\" style=\"text-align:center\">"+label+"</div>";const row=document.createElement("div");row.className="flow-tier";list.forEach(p=>{const card=document.createElement("div");card.className="flow-card"+(p.id===st.focusId?" focus":"");card.dataset.id=p.id;card.draggable=true;card.ondragstart=()=>draggedId=p.id;card.ondragover=e=>{e.preventDefault();card.classList.add("drag-over")};card.ondragleave=()=>card.classList.remove("drag-over");card.ondrop=async e=>{e.preventDefault();card.classList.remove("drag-over");if(!draggedId||draggedId===p.id)return;const d=await api("/api/links","POST",{sourceId:draggedId,targetId:p.id,relation:"child"});if(d.ok){st=d.snapshot;render();toast("Linked in flow chart")}};const branchTag=p.familyBranchLabel?" ("+p.familyBranchLabel+")":"";let html="<div><span class=\"fam-dot\" style=\"background:"+p.familyColor+"\"></span><strong>"+(p.displayName||p.name)+"</strong></div><div class=\"muted\">"+p.familyName+branchTag+" • "+p.spanLabel+"</div>";if(p.redacted){html+="<div class=\"row\" style=\"margin-top:6px\"><button class=\"ghost mini\" data-req=\"person\" data-id=\""+p.id+"\" type=\"button\">Request Member</button><button class=\"ghost mini\" data-req=\"family\" data-id=\""+p.familyId+"\" type=\"button\">Request Family</button></div>"}else{html+="<div class=\"row\" style=\"margin-top:6px\"><button class=\"ghost mini\" data-focus=\""+p.id+"\" type=\"button\">Focus</button><button class=\"ghost mini\" data-edit=\""+p.id+"\" type=\"button\">Edit Inline</button></div>";if(editingId===p.id&&(isAdmin||p.createdBy===st.user?.username)){const by=p.birth?.yearFrom||"";const sex=p.sex||"U";const maiden=sex==="F"?(p.maidenName||""):"";const nicks=(p.nicknames||[]).join(", ");html+="<div class=\"inline-edit\"><input data-ename=\""+p.id+"\" value=\""+p.name.replace(/"/g,"&quot;")+"\"/><select data-esex=\""+p.id+"\"><option value=\"U\""+(sex==="U"?" selected":"")+">Unspecified</option><option value=\"M\""+(sex==="M"?" selected":"")+">Male</option><option value=\"F\""+(sex==="F"?" selected":"")+">Female</option></select><input data-emaiden=\""+p.id+"\" placeholder=\"Maiden last name (women)\" value=\""+maiden.replace(/"/g,"&quot;")+"\" style=\"display:"+(sex==="F"?"block":"none")+"\"/><input data-enick=\""+p.id+"\" placeholder=\"Nicknames (comma)\" value=\""+nicks.replace(/"/g,"&quot;")+"\"/><input data-eyear=\""+p.id+"\" type=\"number\" placeholder=\"Birth yr\" value=\""+by+"\"/><label class=\"muted\"><input type=\"checkbox\" data-epub=\""+p.id+"\" "+(p.publicDetails?"checked":"")+"/> Public details</label><button class=\"mini\" data-save=\""+p.id+"\" type=\"button\">Save Inline</button></div>"}}card.innerHTML=html;const selSex=card.querySelector("[data-esex]");if(selSex){selSex.onchange=()=>{const mi=card.querySelector("[data-emaiden]");if(mi)mi.style.display=selSex.value==="F"?"block":"none"}}card.onclick=async e=>{const reqScope=e.target.dataset?.req;if(reqScope){await api("/api/access-requests","POST",{scope:reqScope,targetId:e.target.dataset.id});toast("Access requested");return}const foc=e.target.dataset?.focus;if(foc){selectedId=foc;refresh(true);return}const ed=e.target.dataset?.edit;if(ed){editingId=editingId===ed?"":ed;renderFlow();drawConnectors();return}const sv=e.target.dataset?.save;if(sv){const name=card.querySelector("[data-ename]").value.trim();const sex=card.querySelector("[data-esex]").value;const maidenName=sex==="F"?card.querySelector("[data-emaiden]").value.trim():"";const nicknames=card.querySelector("[data-enick]").value.trim();const birthYear=Number(card.querySelector("[data-eyear]").value)||null;const publicDetails=card.querySelector("[data-epub]").checked;const d=await api("/api/people/"+encodeURIComponent(sv),"PATCH",{name,sex,maidenName,nicknames,birthYear,publicDetails});if(d.ok){editingId="";st=d.snapshot;render();toast("Saved inline")}}};row.appendChild(card)});wrap.appendChild(row);tiersEl.appendChild(wrap)};(per.ancestorTiers||[]).slice().reverse().forEach(t=>makeTier(t.label,t.people));makeTier("Focus & Spouses",(per.focus?[per.focus]:[]).concat(per.spouses||[]));(per.descendantTiers||[]).forEach(t=>makeTier(t.label,t.people));requestAnimationFrame(drawConnectors)}
+  function renderFamiliesPage(){const conns=st.familyConnections||[];const grid=document.getElementById("familyCards");grid.innerHTML="";(st.families||[]).forEach(f=>{const count=(st.people||[]).filter(p=>p.familyId===f.id).length;const links=conns.filter(c=>c.familyA===f.id||c.familyB===f.id);const card=document.createElement("div");card.className="fam-card";card.innerHTML="<div><span class=\"fam-dot\" style=\"background:"+f.color+"\"></span><strong>"+f.name+"</strong> <span class=\"pill\">"+(f.lineageCode||"")+"</span> <span class=\"pill\">"+count+" members</span></div><div class=\"muted\">"+(f.branchLabel||"")+" • "+(f.origin||"")+"</div><div class=\"muted\" style=\"margin-top:6px\">Links: "+(links.map(l=>l.familyA===f.id?l.familyBName:l.familyAName).join(", ")||"None")+"</div>";grid.appendChild(card)});const famMap=new Map((st.families||[]).map(f=>[f.id,f.name]));const al=document.getElementById("alliancesFullList");al.innerHTML="";(st.alliances||[]).forEach(a=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+a.type+"</strong>: "+(famMap.get(a.familyA)||a.familyA)+" ↔ "+(famMap.get(a.familyB)||a.familyB)+" <span class=\"muted\">"+(a.year||"")+" "+(a.place||"")+"</span></div>";al.appendChild(row)})}
+  function renderPrintSheet(){if(!tok||!st)return;const per=st.perspective||{};const focus=per.focus||{};const famName=focus.familyName||"Family";const printedAt=new Date().toLocaleString();let html="<div style=\"display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f766e;padding-bottom:8px;margin-bottom:10px\"><div style=\"display:flex;align-items:center;gap:10px\"><img src=\"/assets/icon.svg\" width=\"36\" height=\"36\" alt=\"\"/><div><strong>"+famName+" — "+(focus.displayName||focus.name||"")+"</strong><div style=\"font-size:11px;color:#475569\">Up "+st.upGens+" gen • Down "+st.downGens+" gen • Printed: "+printedAt+"</div></div></div><div style=\"font-size:11px;color:#0f766e\">Sedhai Lineage v5.3.0</div></div>";const addPrintTier=(list,isFocus)=>{if(!list||!list.length)return;html+="<div style=\"display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:6px 0\">";list.forEach(p=>{html+="<div style=\"border:"+(isFocus?"2px solid #0f766e":"1px solid #cbd5e1")+";border-radius:6px;padding:5px 7px;min-width:128px;max-width:170px;font-size:10px;background:"+(isFocus?"#ecfdf5":"#f8fafc")+"\"><strong>"+(p.displayName||p.name)+"</strong><div>"+p.familyName+" • "+p.spanLabel+"</div></div>"});html+="</div>"};(per.ancestorTiers||[]).slice().reverse().forEach(t=>addPrintTier(t.people,false));addPrintTier((per.focus?[per.focus]:[]).concat(per.spouses||[]),true);(per.descendantTiers||[]).forEach(t=>addPrintTier(t.people,false));document.getElementById("printSheet").innerHTML=html}
+  function render(){if(!tok||!st){clearLock();return}document.getElementById("authPanel").style.display="none";document.getElementById("app").style.display="block";document.getElementById("authHeaderControls").style.display="flex";const isAdmin=st.user?.role==="admin";const badge=document.getElementById("roleBadge");badge.textContent=(st.user?.role||"member").toUpperCase();badge.style.display="inline-block";document.getElementById("syncMeta").textContent="v"+st.version+" • "+st.people.length+" members";const warn=document.getElementById("warn");warn.textContent=st.storageWarning||"";warn.style.display=st.storageWarning?"block":"none";const hb=document.getElementById("homonymBanner");const same=st.sameSurnameBranches||[];if(same.length){hb.textContent="Same-surname separate branches detected: "+same.map(s=>s.surname+" ("+s.branchCount+" branches — unlinked unless connected)").join("; ");hb.style.display="block"}else hb.style.display="none";document.getElementById("adminSettingsPanel").style.display=isAdmin?"block":"none";document.getElementById("allowSignupChk").checked=st.allowSignup!==false;document.getElementById("nameOnlyChk").checked=st.nameOnlyByDefault!==false;const fill=(el,all)=>{const prev=el.value;el.innerHTML=all?"<option value=\"\">All Branches</option>":"";(st.families||[]).forEach(f=>{const o=document.createElement("option");o.value=f.id;o.textContent=f.name+" ("+(f.branchLabel||f.id)+")";el.appendChild(o)});if(prev)el.value=prev};fill(document.getElementById("familyFilter"),true);fill(document.getElementById("allyFamA"),false);fill(document.getElementById("allyFamB"),false);const fs=document.getElementById("focusSelect");fs.innerHTML="";(st.people||[]).forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=(p.displayName||p.name)+" — "+p.familyName+" ("+(p.familyBranchLabel||"")+")";if(p.id===st.focusId)o.selected=true;fs.appendChild(o)});renderFlow();renderFamiliesPage();renderPrintSheet();const reqBox=document.getElementById("accessRequestsBox");reqBox.innerHTML="";(st.accessRequests||[]).forEach(r=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+r.requesterName+"</strong> → "+r.scope+" <code>"+r.targetId+"</code> <span class=\"pill\">"+r.status+"</span></div>";if(isAdmin&&r.status==="pending"){const b=document.createElement("button");b.className="mini";b.textContent="Approve";b.onclick=async()=>{const d=await api("/api/access-requests/"+r.id+"/decide","POST",{decision:"approve"});if(d.ok){st=d.snapshot;render()}};row.appendChild(b)}reqBox.appendChild(row)});const ap=document.getElementById("approvalsBox");ap.innerHTML="";if(!st.pendingApprovals?.length)ap.textContent="No pending approvals.";else st.pendingApprovals.forEach(item=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+item.kind+"</strong> by "+item.requestedByName+" ("+item.summary+")</div>";if(isAdmin){const b1=document.createElement("button");b1.className="mini";b1.textContent="Approve";b1.onclick=async()=>{const r=await api("/api/approvals/"+item.id+"/decide","POST",{decision:"approve"});if(r.ok){st=r.snapshot;render()}};const b2=document.createElement("button");b2.className="mini danger";b2.textContent="Reject";b2.onclick=async()=>{const r=await api("/api/approvals/"+item.id+"/decide","POST",{decision:"reject"});if(r.ok){st=r.snapshot;render()}};row.appendChild(b1);row.appendChild(b2)}ap.appendChild(row)});const ab=document.getElementById("auditBox");ab.innerHTML="";(st.auditLog||[]).slice(0,25).forEach(e=>{const row=document.createElement("div");row.className="log-row";row.innerHTML="<div><strong>"+e.actorName+"</strong> — "+e.summary+"</div>";ab.appendChild(row)})}
+  async function refresh(quiet){if(!tok){clearLock();return}const fam=document.getElementById("familyFilter").value||"";const focus=selectedId||st?.focusId||"";const up=document.getElementById("upGens").value||3;const down=document.getElementById("downGens").value||2;const d=await api("/api/state?focusId="+encodeURIComponent(focus)+"&familyId="+encodeURIComponent(fam)+"&upGens="+up+"&downGens="+down);if(d?.ok){st=d.snapshot;try{localStorage.setItem(CACHE,JSON.stringify(st))}catch{}render();if(!quiet)toast("Synced")}}
+  function updateAuthUi(){const tabs=document.getElementById("authModeTabs");if(!hasUsers){tabs.style.display="none";authMode="setup";document.getElementById("authBtn").textContent="Create Admin Account"}else{tabs.style.display=allowSignup?"flex":"none";if(!allowSignup)authMode="login";document.querySelectorAll("#authModeTabs .tab-btn").forEach(b=>b.classList.toggle("active",b.dataset.authMode===authMode));document.getElementById("authBtn").textContent=authMode==="signup"?"Create Member Account":"PIN Login"}}
+  async function boot(){clearLock();const p=await(await fetch("/api/preview",{cache:"no-store"})).json().catch(()=>({}));if(p?.ok){hasUsers=Boolean(p.hasUsers);allowSignup=p.allowSignup!==false;document.getElementById("previewMeta").textContent=(p.preview?.familiesCount||0)+" branches • "+(p.preview?.alliancesCount||0)+" alliances";document.getElementById("previewMessage").textContent=p.preview?.message||"";updateAuthUi()}document.querySelectorAll("#authModeTabs .tab-btn").forEach(b=>{b.onclick=()=>{authMode=b.dataset.authMode;updateAuthUi()}});document.getElementById("authForm").onsubmit=async e=>{e.preventDefault();const ep=authMode==="setup"?"/api/auth/setup":(authMode==="signup"?"/api/auth/signup":"/api/auth/login");const d=await api(ep,"POST",{username:u.value.trim(),pin:p.value.trim()});if(d.ok){tok=d.token;localStorage.setItem(K,tok);st=d.snapshot;render()}else{clearLock();alert(d.error||"Auth failed")}}}
+  document.querySelectorAll(".tab-btn[data-tab]").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+  document.getElementById("quickSex").onchange=e=>{document.getElementById("quickMaiden").style.display=e.target.value==="F"?"inline-block":"none"};
+  document.getElementById("quickAddChildBtn").onclick=async()=>{const name=document.getElementById("quickName").value.trim();if(!name)return;const sex=document.getElementById("quickSex").value;const maidenName=sex==="F"?document.getElementById("quickMaiden").value.trim():"";const nicknames=document.getElementById("quickNick").value.trim();const d=await api("/api/people","POST",{name,sex,maidenName,nicknames,familyId:st.perspective?.focus?.familyId,anchorId:st.focusId,relation:"child"});if(d.ok){document.getElementById("quickName").value="";document.getElementById("quickMaiden").value="";document.getElementById("quickNick").value="";st=d.snapshot;render();toast("Added child")}};
+  document.getElementById("saveSettingsBtn").onclick=async()=>{const d=await api("/api/admin/settings","PATCH",{allowSignup:document.getElementById("allowSignupChk").checked,nameOnlyByDefault:document.getElementById("nameOnlyChk").checked});if(d.ok){st=d.snapshot;render();toast("Settings saved")}};
   document.getElementById("exportJsonBtn").onclick=async()=>{const d=await api("/api/export/json");if(d.ok)downloadJsonFile(d.tree,"sedhai-lineage-backup.json")};
   document.getElementById("exportGedBtn").onclick=async()=>{const g=await api("/api/export/gedcom");if(typeof g==="string"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([g],{type:"text/plain"}));a.download="sedhai-lineage.ged";a.click()}};
   document.getElementById("snapBtn").onclick=async()=>{const d=await api("/api/backups/snapshot","POST",{});if(d.ok){st=d.snapshot;render();toast("Snapshot saved")}};
   document.getElementById("importFile").onchange=e=>{const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>{pendingImport=JSON.parse(String(r.result||"{}"));document.getElementById("importPreviewBox").textContent="Preview: "+(pendingImport.people?.length||0)+" people"};r.readAsText(f)};
   document.getElementById("previewImportBtn").onclick=async()=>{if(!pendingImport)return alert("Choose JSON first");const d=await api("/api/import/json","POST",{tree:pendingImport,mode:"merge"});if(d.ok){st=d.snapshot;render();toast(d.queued?"Queued for admin approval":"Imported")}};
-  document.getElementById("addFamBtn").onclick=async()=>{const name=famName.value.trim();if(!name)return;const d=await api("/api/families","POST",{name,clan:famClan.value.trim(),origin:famOrigin.value.trim(),color:famColor.value});if(d.ok){famName.value="";famClan.value="";famOrigin.value="";st=d.snapshot;render();toast("Surname added")}};
+  document.getElementById("addFamBtn").onclick=async()=>{const name=famName.value.trim();if(!name)return;const d=await api("/api/families","POST",{name,branchLabel:famBranch.value.trim(),lineageCode:famCode.value.trim(),origin:famOrigin.value.trim(),color:famColor.value});if(d.ok){famName.value="";famBranch.value="";famCode.value="";famOrigin.value="";st=d.snapshot;render();toast("Branch added")}};
   document.getElementById("addAllyBtn").onclick=async()=>{const d=await api("/api/alliances","POST",{type:allyType.value,familyA:allyFamA.value,familyB:allyFamB.value,year:allyYear.value.trim(),place:allyPlace.value.trim()});if(d.ok){st=d.snapshot;render();toast("Alliance linked")}};
   document.getElementById("logoutBtn").onclick=async()=>{if(tok)await api("/api/auth/logout","POST",{});clearLock("Signed out.")};
   document.getElementById("elderBtn").onclick=()=>document.body.classList.toggle("elder");
